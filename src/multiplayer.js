@@ -211,7 +211,7 @@ export function setupMultiplayerUI({
         onStart();
         break;
       case 'game-event':
-        onGameEvent(packet.event);
+        onGameEvent(packet.event, packet.data || {});
         break;
       case 'left-room':
         leaveLocal();

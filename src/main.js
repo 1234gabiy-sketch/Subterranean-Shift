@@ -335,6 +335,7 @@ function pulse() {
   tone(420,0.4,'sine',0.15);
   tone(780,0.65,'triangle',0.09);
   soundAt(new THREE.Vector3(player.position.x,0,player.position.z));
+  if(multiplayer?.inRoom && !multiplayer.isHost) multiplayer.sendGameEvent('sound-pulse');
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3,0.035,5,40), new THREE.MeshBasicMaterial({color:0x9fe5e5,transparent:true,opacity:0.9}));
   ring.rotation.x=Math.PI/2; ring.position.set(player.position.x,0.7,player.position.z); scene.add(ring);
   const start=elapsed;
@@ -377,6 +378,12 @@ function revealGeometry() {
 function stun() {
   if(lockout>0 || !started || paused || gameOver || ending) return;
   heat=Math.min(100,heat+27);
+  if(multiplayer?.inRoom && !multiplayer.isHost) {
+    multiplayer.sendGameEvent('stun-request');
+    showMessage('PEDIDO DE ATORDOAMENTO ENVIADO',1.8);
+    if(heat>=100) overheat();
+    return;
+  }
   const playerPos=new THREE.Vector3(player.position.x,0,player.position.z);
   const target=new THREE.Vector3(monsterPos.x,0,monsterPos.z);
   const dir=target.clone().sub(playerPos).normalize();
@@ -403,6 +410,7 @@ function releaseEmitter() {
 function overheat() {
   lockout=8; heat=100; tone(1650,1.2,'square',0.18); showMessage('SOBREAQUECIMENTO // EMISSOR BLOQUEADO',3);
   soundAt(new THREE.Vector3(player.position.x,0,player.position.z));
+  if(multiplayer?.inRoom && !multiplayer.isHost) multiplayer.sendGameEvent('overheat-whistle');
   monsterState='chase'; monsterAlert=12;
 }
 function interact() {
@@ -666,7 +674,18 @@ multiplayer = setupMultiplayerUI({
   getAvatar:()=>avatarConfig,
   setAvatar:value=>{avatarConfig=value;try{localStorage.setItem('ss-avatar',JSON.stringify(value));}catch{}},
   onStart:startGame,
-  onGameEvent:event=>{if(event==='crusher-trigger'&&!crusherUsed){crusherUsed=true;crusherAnim=0;monsterStun=99;monsterState='stunned';showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',2.5);}},
+  onGameEvent:(event,data)=>{
+    if(event==='crusher-trigger'&&!crusherUsed){crusherUsed=true;crusherAnim=0;monsterStun=99;monsterState='stunned';showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',2.5);}
+    if(multiplayer?.isHost && event==='sound-pulse') soundAt(new THREE.Vector3(data.x||0,0,data.z||0));
+    if(multiplayer?.isHost && event==='overheat-whistle') {soundAt(new THREE.Vector3(data.x||0,0,data.z||0));monsterState='chase';monsterAlert=12;}
+    if(multiplayer?.isHost && event==='stun-request') {
+      const origin=new THREE.Vector3(data.x||0,0,data.z||0);
+      const target=new THREE.Vector3(monsterPos.x,0,monsterPos.z);
+      const direction=target.clone().sub(origin).normalize();
+      const view=new THREE.Vector3(Math.sin(data.yaw||0),0,-Math.cos(data.yaw||0));
+      if(origin.distanceTo(target)<7.2 && view.dot(direction)>0.42) {monsterStun=4;monsterState='stunned';soundAt(target);rumble(0.7,0.18,target);}
+    }
+  },
   onMonsterState:state=>{remoteMonsterSnapshot=state;},
   onSettings:value=>{audioVolume=value.volume/100;lookSensitivity=value.sensitivity/100;reduceCameraMotion=value.reduceMotion;const limit=value.quality==='low'?1:value.quality==='high'?1.85:1.45;renderer.setPixelRatio(Math.min(devicePixelRatio||1,limit));renderer.setSize(innerWidth,innerHeight);}
 });

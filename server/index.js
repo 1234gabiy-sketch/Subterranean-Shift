@@ -121,8 +121,10 @@ wss.on('connection', socket => {
         }
         case 'game-event': {
           const room = manager.getRoomForPlayer(playerId);
-          if (room?.status === 'playing' && packet.event === 'crusher-trigger') {
-            broadcastRoom(room, { type: 'game-event', event: 'crusher-trigger' });
+          const allowed = new Set(['crusher-trigger', 'sound-pulse', 'stun-request', 'overheat-whistle']);
+          if (room?.status === 'playing' && allowed.has(packet.event)) {
+            const player = manager.getPlayer(playerId);
+            broadcastRoom(room, { type: 'game-event', event: packet.event, data: player?.state || {} });
           }
           break;
         }
