@@ -110,8 +110,9 @@ function buildEnvironment() {
     const t = new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(2,5); return t;
   })(), color: 0x89918d, roughness: 0.99 });
   addBox(0, -0.25, -10, 10, 0.5, 48, floor);
-  addBox(-5.1, 2.8, -10, 0.5, 5.6, 48, rockMat);
-  addBox(5.1, 2.8, -10, 0.5, 5.6, 48, rockMat);
+  // Terminate corridor walls before the control room to leave a wide playable connection.
+  addBox(-5.1, 2.8, -5.25, 0.5, 5.6, 38.5, rockMat);
+  addBox(5.1, 2.8, -5.25, 0.5, 5.6, 38.5, rockMat);
   addBox(0, 5.6, -10, 10, 0.5, 48, darkMat);
   addBox(0, 2.8, 14.2, 10, 5.6, 0.7, rockMat);
   addBox(-7.4, 2.8, -34.5, 4.2, 5.6, 0.7, concreteMat);
@@ -572,9 +573,9 @@ function resetGame() {
   location.reload();
 }
 function update(dt) {
+  if(!started || paused || gameOver) { multiplayer?.update(dt); return; }
   elapsed+=dt;
   updateIntro();
-  if(!started || paused || gameOver) { multiplayer?.update(dt); return; }
   if(!ending) {
     updatePlayer(dt);
     physics.step(1/60,Math.min(dt,0.05),4);
