@@ -1,30 +1,39 @@
 # Subterranean Shift
 
-Jogo 3D de terror na primeira pessoa, passado no Complexo Geológico Sub-Zero. Construído com Three.js, Cannon-es e Vite; o monstro, o cenário e o dispositivo têm modelos procedurais para o jogo arrancar sem assets externos.
+Jogo cooperativo 3D de terror na primeira pessoa, passado no Complexo Geológico Sub-Zero. Three.js + Cannon-es + WebSockets, com suporte a computador e telemóvel.
 
 ## Executar localmente
 
+Terminal 1 (servidor multiplayer):
+```bash
+cd server
+npm install
+npm test
+npm start
+```
+
+Terminal 2 (cliente):
 ```bash
 npm install
+npm test
 npm run dev
 ```
 
-Abre o endereço indicado pelo Vite. Para compilar: `npm run build`.
+O cliente local liga por defeito a `ws://localhost:3001`. O servidor oferece salas públicas/privadas, códigos de convite, limite de 4 operadores, prontidão e sincronização de posições/monstro.
 
 ## Controlos
 
-- WASD: mover; Shift: correr; Ctrl/C: agachar.
-- E: interagir; F: lanterna; Q ou clique esquerdo: emissor sísmico.
-- Pulso rápido: ecolocalização durante 3 segundos.
-- Segurar e soltar: atordoamento de curto alcance durante 4 segundos.
-- O emissor aquece; a sobrecarga bloqueia-o por 8 segundos e atrai a criatura.
+Computador: WASD, Shift, Ctrl/C, E, F, Q ou clique esquerdo.
+Telemóvel: joystick virtual, botões de correr, agachar, usar, lanterna e eco; arrastar a zona livre do ecrã para olhar.
+
+## Avatares
+
+Todos os operadores têm capacetes opacos e lisos, sem olhos, nariz, boca, visor ou marcas faciais. É possível escolher cores e fatos.
 
 ## Tripo3D opcional
 
-Cria `.env` a partir de `.env.example` e define `TRIPO_API_KEY`. Depois executa `npm run assets:generate`. Sem chave, o jogo usa os modelos procedurais e continua jogável.
+Cria `.env` a partir de `.env.example` e define `TRIPO_API_KEY`; executa `npm run assets:generate`. Sem chave, permanecem os modelos procedurais.
 
 ## Render
 
-O Blueprint `render.yaml` compila a raiz do projeto com `npm install && npm run build` e publica `dist`. Liga o repositório ao Render através de **New → Blueprint**.
-
-O jogo é um site estático; não precisa de servidor Node em produção.
+O Blueprint cria um servidor Node/WebSocket e um Static Site. O cliente liga ao domínio WebSocket do servidor; o build executa os cinco testes de sala antes de gerar `dist`.

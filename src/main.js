@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { setupMultiplayerUI } from './multiplayer.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
 const ui = {
-  root: $('game-root'), start: $('start-screen'), pause: $('pause-screen'), death: $('death-screen'),
+  root: $('game-root'), menu: $('menu-screen'), pause: $('pause-screen'), death: $('death-screen'),
   ending: $('ending-screen'), loading: $('loading'), objective: $('objective'), threat: $('threat'),
   stamina: $('stamina-fill'), heat: $('heat-fill'), emitter: $('emitter-status'), message: $('message'),
   prompt: $('prompt'), subtitles: $('subtitles'), sonar: $('sonar'), danger: $('danger'), fade: $('fade'),
@@ -51,6 +52,11 @@ let yaw = 0, pitch = 0, elapsed = 0, introDone = false, stamina = 100, heat = 0,
 let sonarUntil = 0, revealUntil = 0, stunUntil = 0, heldAt = 0, emitterHeld = false, messageUntil = 0, subtitleUntil = 0;
 const revealObjects = [];
 let flashlightOn = false, crusherUsed = false, crusherAnim = 0, liftAnim = 0, endingClock = 0;
+let audioVolume = 0.7, lookSensitivity = 1, reduceCameraMotion = true;
+let avatarConfig = (()=>{try{return JSON.parse(localStorage.getItem('ss-avatar'))||{color:'#69776b',suit:'utility'};}catch{return {color:'#69776b',suit:'utility'};}})();
+let multiplayer = null, remoteMonsterSnapshot = null, playerNetClock = 0, monsterNetClock = 0;
+const touchInput = {x:0,y:0,sprint:false};
+const isTouchDevice = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 0;
 let lastSound = new THREE.Vector3(0, 0, -5), monsterState = 'patrol', monsterAlert = 0, monsterStun = 0;
 let footstepClock = 0, growlClock = 4, noiseClock = 0;
 const patrol = [new THREE.Vector3(0, 0, -5), new THREE.Vector3(3, 0, -9), new THREE.Vector3(-3, 0, -11), new THREE.Vector3(0, 0, -18)];
@@ -295,7 +301,7 @@ function tone(freq, duration=0.25, type='sine', volume=0.09, position=null) {
   const osc = audio.createOscillator(), gain = audio.createGain();
   osc.type = type; osc.frequency.setValueAtTime(freq,audio.currentTime);
   gain.gain.setValueAtTime(0.0001,audio.currentTime);
-  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002,volume),audio.currentTime+0.025);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.0002,volume*audioVolume),audio.currentTime+0.025);
   gain.gain.exponentialRampToValueAtTime(0.0001,audio.currentTime+duration);
   let tail = gain;
   if (position) {
@@ -408,7 +414,9 @@ function interact() {
     if(crusherUsed) {showMessage('PRENSA BLOQUEADA // CONTENÇÃO CONCLUÍDA',2);return;}
     const d=p.distanceTo(new THREE.Vector3(monsterPos.x,0,monsterPos.z));
     if(d>5.0 || monsterPos.z>-25) { showMessage('ATRai A CRIATURA PARA DEBAIXO DA PRENSA',2.6); return; }
-    crusherUsed=true; crusherAnim=0; monsterStun=99; monsterState='stunned'; rumble(2.5,0.22); showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',3);
+    crusherUsed=true; crusherAnim=0; monsterStun=99; monsterState='stunned';
+    multiplayer?.sendGameEvent('crusher-trigger');
+    rumble(2.5,0.22); showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',3);
     objective('Entra no elevador de carga e aciona a subida.');
     return;
   }
@@ -438,12 +446,12 @@ function updatePlayer(dt) {
   const forward=new THREE.Vector3(Math.sin(yaw),0,-Math.cos(yaw));
   const right=new THREE.Vector3(Math.cos(yaw),0,Math.sin(yaw));
   const move=new THREE.Vector3();
-  if(keys.has('KeyW')) move.add(forward);
-  if(keys.has('KeyS')) move.sub(forward);
-  if(keys.has('KeyD')) move.add(right);
-  if(keys.has('KeyA')) move.sub(right);
+  if(keys.has('KeyW') || touchInput.y < -0.18) move.add(forward);
+  if(keys.has('KeyS') || touchInput.y > 0.18) move.sub(forward);
+  if(keys.has('KeyD') || touchInput.x > 0.18) move.add(right);
+  if(keys.has('KeyA') || touchInput.x < -0.18) move.sub(right);
   if(move.lengthSq()>0) move.normalize();
-  const sprint=keys.has('ShiftLeft') && stamina>1 && !crouched && move.lengthSq()>0;
+  const sprint=(keys.has('ShiftLeft') || touchInput.sprint) && stamina>1 && !crouched && move.lengthSq()>0;
   let speed=sprint?6.6:4.15;
   if(crouched) speed=2.0;
   if(water) speed*=0.57;
@@ -462,6 +470,16 @@ function updatePlayer(dt) {
   ui.stamina.style.width=stamina+'%';
 }
 function updateMonster(dt) {
+  if(multiplayer?.inRoom && !multiplayer.isHost && remoteMonsterSnapshot) {
+    const target=remoteMonsterSnapshot;
+    monster.group.position.lerp(new THREE.Vector3(target.x,target.y,target.z),Math.min(1,dt*9));
+    monster.group.rotation.y=target.yaw||0;
+    monsterState=target.state||'patrol';
+    monster.group.visible=!target.dead;
+    if(target.crusherUsed && !crusherUsed) {crusherUsed=true;crusherAnim=0;monsterState='stunned';}
+    ui.threat.textContent=monsterState==='chase'?'AMEAÇA: APROXIMAÇÃO RÁPIDA':monsterState==='swim'?'SINAL SOB A ÁGUA':'SINAL BIOLÓGICO: INTERMITENTE';
+    return;
+  }
   const playerPos=new THREE.Vector3(player.position.x,0,player.position.z);
   const pos=new THREE.Vector3(monsterPos.x,0,monsterPos.z);
   const d=playerPos.distanceTo(pos);
@@ -503,6 +521,10 @@ function updateMonster(dt) {
   if(monsterState==='chase' && growlClock<=0) {tone(54,0.8,'sawtooth',0.11,pos);growlClock=4.5+Math.random()*2.5;}
   growlClock-=dt;
   ui.threat.textContent=monsterState==='chase'?'AMEAÇA: APROXIMAÇÃO RÁPIDA':monsterState==='swim'?'SINAL SOB A ÁGUA':'SINAL BIOLÓGICO: INTERMITENTE';
+  if(multiplayer?.inRoom && multiplayer.isHost && elapsed-monsterNetClock>0.1) {
+    monsterNetClock=elapsed;
+    multiplayer.sendMonsterState({x:monsterPos.x,y:monster.group.position.y,z:monsterPos.z,yaw:monster.group.rotation.y,state:monsterState,dead:monsterState==='dead',crusherUsed});
+  }
 }
 function updateCrusher(dt) {
   if(!crusherUsed) return;
@@ -522,6 +544,11 @@ function updateLift(dt) {
 }
 function updateHUD(dt) {
   heat=Math.max(0,heat-dt*(lockout>0?0:5.5));
+  playerNetClock-=dt;
+  if(multiplayer?.inRoom && started && playerNetClock<=0) {
+    playerNetClock=0.09;
+    multiplayer.sendPlayerState({state:{x:player.position.x,y:player.position.y,z:player.position.z,yaw,crouched,hidden,avatar:avatarConfig,name:'Operador'}});
+  }
   if(lockout>0) {lockout=Math.max(0,lockout-dt);ui.emitter.textContent='BLOQUEADO: '+lockout.toFixed(1)+'s';}
   else ui.emitter.textContent=heat>70?'EMISSOR: SOBREAQUECIDO':'EMISSOR: ESTÁVEL';
   ui.heat.style.width=heat+'%';
@@ -547,7 +574,7 @@ function resetGame() {
 function update(dt) {
   elapsed+=dt;
   updateIntro();
-  if(!started || paused || gameOver) return;
+  if(!started || paused || gameOver) { multiplayer?.update(dt); return; }
   if(!ending) {
     updatePlayer(dt);
     physics.step(1/60,Math.min(dt,0.05),4);
@@ -559,8 +586,33 @@ function update(dt) {
   }
   updateLift(dt);
   updateHUD(dt);
+  multiplayer?.update(dt);
   map.waterLine.material.opacity=0.12+Math.sin(elapsed*2)*0.06;
 }
+
+let touchStickPointer=null,touchLookPointer=null,lastTouchPoint=null;
+function setupTouchControls() {
+  const stick=$('touch-stick'),thumb=$('touch-stick-thumb');
+  const move=e=>{
+    const rect=stick.getBoundingClientRect(),cx=rect.left+rect.width/2,cy=rect.top+rect.height/2,r=rect.width*0.34;
+    const dx=e.clientX-cx,dy=e.clientY-cy,len=Math.hypot(dx,dy),scale=len>r?r/len:1;
+    touchInput.x=Math.max(-1,Math.min(1,dx*scale/r));
+    touchInput.y=Math.max(-1,Math.min(1,dy*scale/r));
+    thumb.style.transform=`translate(${touchInput.x*34}px,${touchInput.y*34}px)`;
+  };
+  stick.addEventListener('pointerdown',e=>{touchStickPointer=e.pointerId;stick.setPointerCapture(e.pointerId);move(e);});
+  stick.addEventListener('pointermove',e=>{if(e.pointerId===touchStickPointer)move(e);});
+  const stop=e=>{if(e.pointerId===touchStickPointer){touchStickPointer=null;touchInput.x=0;touchInput.y=0;thumb.style.transform='translate(0,0)';}};
+  stick.addEventListener('pointerup',stop);stick.addEventListener('pointercancel',stop);
+  const hold=(id,down,up)=>{const button=$(id);button.addEventListener('pointerdown',e=>{e.preventDefault();button.setPointerCapture(e.pointerId);down();});['pointerup','pointercancel','lostpointercapture'].forEach(name=>button.addEventListener(name,up));};
+  hold('touch-sprint',()=>{touchInput.sprint=true;$('touch-sprint').classList.add('active');},()=>{touchInput.sprint=false;$('touch-sprint').classList.remove('active');});
+  $('touch-crouch').addEventListener('click',()=>{crouched=!crouched;$('touch-crouch').classList.toggle('active',crouched);});
+  $('touch-interact').addEventListener('click',interact);
+  $('touch-flashlight').addEventListener('click',()=>{flashlightOn=!flashlightOn;flashlight.intensity=flashlightOn?4.2:0;$('touch-flashlight').classList.toggle('active',flashlightOn);});
+  hold('touch-emitter',beginEmitter,releaseEmitter);
+  $('touch-pause').addEventListener('click',()=>{paused=true;ui.pause.classList.add('visible');});
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const dt=Math.min(clock.getDelta(),0.05);
@@ -568,19 +620,26 @@ function animate() {
   renderer.render(scene,camera);
 }
 function startGame() {
+  if(started && !paused) return;
   initializeAudio(); audio?.resume?.();
-  started=true; paused=false; ui.start.classList.remove('visible'); ui.pause.classList.remove('visible');
-  renderer.domElement.requestPointerLock?.();
+  if(multiplayer?.playerId) {
+    let seed=0; for(const character of multiplayer.playerId) seed=(seed*31+character.charCodeAt(0))>>>0;
+    player.position.x=((seed%5)-2)*0.58;
+    player.position.z=11.5+((Math.floor(seed/5)%3)*0.42);
+  }
+  started=true; paused=false;
+  for(const id of ['menu-screen','lobby-screen','waiting-screen','avatar-screen','settings-screen']) $(id)?.classList.remove('visible');
+  ui.pause.classList.remove('visible');
+  if(!isTouchDevice) renderer.domElement.requestPointerLock?.();
   objective('Investiga o túnel de acesso.');
   showMessage('TURNO 04 INICIADO // MANTÉM O EMISSOR CARREGADO',3);
   subtitle('Central, estou no túnel de acesso. Há água por todo o lado.',4);
 }
 function setupInput() {
-  $('start-button').addEventListener('click',startGame);
-  $('resume-button').addEventListener('click',()=>{paused=false;ui.pause.classList.remove('visible');renderer.domElement.requestPointerLock?.();});
+  $('resume-button').addEventListener('click',()=>{paused=false;ui.pause.classList.remove('visible');if(!isTouchDevice)renderer.domElement.requestPointerLock?.();});
   $('restart-button').addEventListener('click',resetGame);
-  document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement && started && !gameOver && !ending){paused=true;ui.pause.classList.add('visible');}});
-  document.addEventListener('mousemove',(e)=>{if(!document.pointerLockElement || paused)return;yaw-=e.movementX*0.0021;pitch-=e.movementY*0.0019;pitch=Math.max(-1.35,Math.min(1.35,pitch));});
+  document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement && !isTouchDevice && started && !gameOver && !ending){paused=true;ui.pause.classList.add('visible');}});
+  document.addEventListener('mousemove',(e)=>{if(!document.pointerLockElement || paused)return;yaw-=e.movementX*0.0021*lookSensitivity;pitch-=e.movementY*0.0019*lookSensitivity;pitch=Math.max(-1.35,Math.min(1.35,pitch));});
   document.addEventListener('keydown',(e)=>{
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
     if(keys.has(e.code)) return; keys.add(e.code);
@@ -588,13 +647,28 @@ function setupInput() {
     if(e.code==='KeyE') interact();
     if(e.code==='KeyC'||e.code==='ControlLeft'||e.code==='ControlRight') {crouched=true; if(hidden) hidden=false;}
     if(e.code==='KeyQ') beginEmitter();
+    if(e.code==='Escape' && started && !gameOver && !ending) { paused=true;ui.pause.classList.add('visible');document.exitPointerLock?.(); }
   });
   document.addEventListener('keyup',(e)=>{keys.delete(e.code);if(e.code==='KeyQ') releaseEmitter();if(e.code==='KeyC'||e.code==='ControlLeft'||e.code==='ControlRight') {if(!hidden)crouched=false;}});
   renderer.domElement.addEventListener('mousedown',(e)=>{if(e.button===0 && document.pointerLockElement)beginEmitter();});
+  renderer.domElement.addEventListener('click',()=>{if(started && !paused && !isTouchDevice && !document.pointerLockElement)renderer.domElement.requestPointerLock?.();});
   document.addEventListener('mouseup',(e)=>{if(e.button===0)releaseEmitter();});
+  if(isTouchDevice) { document.body.classList.add('touch-device'); setupTouchControls(); }
+  renderer.domElement.addEventListener('pointerdown',(e)=>{if(!isTouchDevice||e.pointerType==='mouse'||!started||paused)return;touchLookPointer=e.pointerId;lastTouchPoint={x:e.clientX,y:e.clientY};});
+  document.addEventListener('pointermove',(e)=>{if(!isTouchDevice||e.pointerId!==touchLookPointer||!lastTouchPoint||paused)return;const dx=e.clientX-lastTouchPoint.x,dy=e.clientY-lastTouchPoint.y;lastTouchPoint={x:e.clientX,y:e.clientY};yaw-=dx*0.004*lookSensitivity;if(reduceCameraMotion)pitch-=dy*0.0025*lookSensitivity;pitch=Math.max(-1.25,Math.min(1.25,pitch));});
+  document.addEventListener('pointerup',(e)=>{if(e.pointerId===touchLookPointer){touchLookPointer=null;lastTouchPoint=null;}});
   window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
 }
 setupInput();
+multiplayer = setupMultiplayerUI({
+  scene,
+  getAvatar:()=>avatarConfig,
+  setAvatar:value=>{avatarConfig=value;try{localStorage.setItem('ss-avatar',JSON.stringify(value));}catch{}},
+  onStart:startGame,
+  onGameEvent:event=>{if(event==='crusher-trigger'&&!crusherUsed){crusherUsed=true;crusherAnim=0;monsterStun=99;monsterState='stunned';showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',2.5);}},
+  onMonsterState:state=>{remoteMonsterSnapshot=state;},
+  onSettings:value=>{audioVolume=value.volume/100;lookSensitivity=value.sensitivity/100;reduceCameraMotion=value.reduceMotion;const limit=value.quality==='low'?1:value.quality==='high'?1.85:1.45;renderer.setPixelRatio(Math.min(devicePixelRatio||1,limit));renderer.setSize(innerWidth,innerHeight);}
+});
 ui.loading.classList.add('done');
 setTimeout(()=>ui.loading.remove(),900);
 animate();

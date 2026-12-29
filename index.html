@@ -27,29 +27,97 @@
       <div id="sonar"></div><div id="danger"></div><div id="fade"></div>
     </div>
 
-    <section id="start-screen" class="screen visible">
-      <div class="title-block">
-        <div class="eyebrow">REGISTO DE TURNO 04 · ACESSO RESTRITO</div>
-        <h1>SUBTERRANEAN<br><em>SHIFT</em></h1>
-        <p class="tagline">A rocha não é a única coisa que se move lá em baixo.</p>
-        <div class="meta"><span>COMPLEXO GEOLÓGICO SUB-ZERO</span><span>SETOR DE CONTENÇÃO // -04</span></div>
-        <button id="start-button">INICIAR TURNO <b>↗</b></button>
-        <p class="small-note">Usa auscultadores. A escuridão não é um lugar seguro.</p>
+    <section id="menu-screen" class="screen visible menu-screen">
+  <div class="menu-main">
+    <div class="eyebrow">REGISTO DE TURNO 04 · ACESSO RESTRITO</div>
+    <h1>SUBTERRANEAN<br><em>SHIFT</em></h1>
+    <p class="tagline">A rocha não é a única coisa que se move lá em baixo.</p>
+    <div class="menu-actions">
+      <button id="menu-play" class="primary-button">JOGAR <b>↗</b></button>
+      <button id="menu-avatar" class="secondary-button">MUDAR AVATAR</button>
+      <button id="menu-settings" class="secondary-button">CONFIGURAÇÕES</button>
+    </div>
+    <div class="menu-footer"><span>COMPLEXO GEOLÓGICO SUB-ZERO</span><span id="menu-network-status">A LIGAR AO SERVIDOR...</span></div>
+  </div>
+  <div class="menu-side"><div class="signal-line"></div><p>O TURNO É PARTILHADO.</p><small>TRABALHEM EM EQUIPA. NÃO FAÇAM BARULHO DESNECESSÁRIO.</small></div>
+</section>
+<section id="lobby-screen" class="screen">
+  <div class="panel-page">
+    <header class="panel-header"><div><div class="eyebrow">REDE DE CONTENÇÃO // COOPERATIVO</div><h2>JOGAR</h2></div><button id="lobby-back" class="ghost-button">← MENU</button></header>
+    <div class="lobby-grid">
+      <article class="panel-card">
+        <h3>CRIAR SALA</h3>
+        <label for="room-name">NOME DA EQUIPA</label><input id="room-name" maxlength="24" value="Turno de Contenção">
+        <label class="check-line"><input id="room-private" type="checkbox"> Sala privada (apenas por código)</label>
+        <button id="create-room-button" class="primary-button">CRIAR SALA ↗</button>
+      </article>
+      <article class="panel-card">
+        <div class="panel-row"><h3>PROCURAR SALAS</h3><button id="refresh-rooms" class="ghost-button">ATUALIZAR ↻</button></div>
+        <div id="room-list" class="room-list"><p class="muted">A procurar equipas disponíveis...</p></div>
+        <div class="code-join"><label for="room-code-input">CÓDIGO DE SALA</label><div class="code-row"><input id="room-code-input" maxlength="6" placeholder="ABC123" autocomplete="off"><button id="join-code-button" class="secondary-button">ENTRAR</button></div></div>
+      </article>
+    </div>
+    <p id="lobby-status" class="inline-status">O servidor está a preparar a ligação...</p>
+    <p class="muted footnote">Até 4 jogadores por sala. São necessários pelo menos 2 jogadores prontos para iniciar o turno.</p>
+  </div>
+</section>
+<section id="waiting-screen" class="screen">
+  <div class="panel-page waiting-page">
+    <header class="panel-header"><div><div class="eyebrow">CANAL SEGURO // SALA DE OPERAÇÕES</div><h2 id="waiting-room-name">SALA DE EQUIPA</h2></div><button id="leave-room-button" class="ghost-button">SAIR DA SALA</button></header>
+    <div class="room-code-display"><small>CÓDIGO PARA CONVIDAR A EQUIPA</small><strong id="waiting-room-code">------</strong><button id="copy-room-code" class="secondary-button">COPIAR CÓDIGO</button></div>
+    <div class="panel-card"><div class="panel-row"><h3>OPERADORES NA LINHA</h3><span id="player-count" class="muted">0 / 4</span></div><div id="waiting-player-list" class="waiting-player-list"></div></div>
+    <p id="waiting-status" class="inline-status">À espera da equipa.</p>
+    <div class="waiting-actions"><button id="ready-button" class="secondary-button">ESTOU PRONTO</button><button id="start-match-button" class="primary-button" disabled>INICIAR TURNO · 2 JOGADORES</button></div>
+  </div>
+</section>
+<section id="avatar-screen" class="screen">
+  <div class="panel-page">
+    <header class="panel-header"><div><div class="eyebrow">IDENTIFICAÇÃO DE CAMPO // SEM BIOMETRIA</div><h2>O TEU AVATAR</h2></div><button id="avatar-back" class="ghost-button">← VOLTAR</button></header>
+    <div class="avatar-editor">
+      <div class="avatar-preview-wrap"><div id="avatar-preview" class="avatar-preview suit-utility"><div class="avatar-backpack"></div><div class="avatar-body"></div><div class="avatar-helmet"></div></div><p>CAPACETE SELADO · SEM ROSTO</p><small>SEM OLHOS · SEM BOCA · SEM TRAÇOS FACIAIS</small></div>
+      <div class="avatar-options">
+        <h3>COR DO EQUIPAMENTO</h3>
+        <div class="swatches">
+          <button class="swatch" data-color="#69776b" style="--swatch:#69776b" aria-label="Verde mineral"></button>
+          <button class="swatch" data-color="#65727b" style="--swatch:#65727b" aria-label="Azul aço"></button>
+          <button class="swatch" data-color="#8a6547" style="--swatch:#8a6547" aria-label="Ferrugem"></button>
+          <button class="swatch" data-color="#77727d" style="--swatch:#77727d" aria-label="Cinza violeta"></button>
+          <button class="swatch" data-color="#aaa18a" style="--swatch:#aaa18a" aria-label="Areia"></button>
+        </div>
+        <h3>TIPO DE FATO</h3>
+        <div class="suit-options"><button class="suit-choice" data-suit="utility">UTILITÁRIO</button><button class="suit-choice" data-suit="heavy">BLINDADO</button><button class="suit-choice" data-suit="hazmat">ISOLAMENTO</button></div>
+        <p class="muted">Todos os operadores usam capacetes lisos e opacos. Nenhum avatar tem rosto ou expressão facial.</p>
+        <button id="save-avatar" class="primary-button">GUARDAR AVATAR</button>
       </div>
-      <aside class="controls">
-        <h2>PROTOCOLO DE CAMPO</h2>
-        <div><kbd>W A S D</kbd><span>Movimento</span></div>
-        <div><kbd>SHIFT</kbd><span>Correr · consome estamina</span></div>
-        <div><kbd>CTRL / C</kbd><span>Agachar / esconder</span></div>
-        <div><kbd>E</kbd><span>Interagir</span></div>
-        <div><kbd>F</kbd><span>Lanterna de emergência</span></div>
-        <div><kbd>Q / CLIQUE</kbd><span>Emissor sísmico</span></div>
-        <p>Toque rápido: ecolocalização · Segurar e soltar: atordoamento.</p>
-      </aside>
-    </section>
-    <section id="pause-screen" class="screen"><div class="modal"><div class="eyebrow">SINAL INTERROMPIDO</div><h2>TURNO EM PAUSA</h2><p>O complexo continua a respirar.</p><button id="resume-button">RETOMAR ↗</button></div></section>
+    </div>
+  </div>
+</section>
+<section id="settings-screen" class="screen">
+  <div class="panel-page settings-page">
+    <header class="panel-header"><div><div class="eyebrow">CONFIGURAÇÃO DO EQUIPAMENTO</div><h2>CONFIGURAÇÕES</h2></div><button id="settings-back" class="ghost-button">← VOLTAR</button></header>
+    <div class="panel-card setting-list">
+      <label for="audio-volume">VOLUME GERAL <span id="audio-value">70%</span></label><input id="audio-volume" type="range" min="0" max="100" value="70">
+      <label for="look-sensitivity">SENSIBILIDADE DA CÂMARA <span id="sensitivity-value">100%</span></label><input id="look-sensitivity" type="range" min="40" max="180" value="100">
+      <label for="graphics-quality">QUALIDADE GRÁFICA</label><select id="graphics-quality"><option value="high">ALTA</option><option value="medium" selected>MÉDIA</option><option value="low">BAIXA · MAIS FPS</option></select>
+      <label class="check-line"><input id="reduce-motion" type="checkbox" checked> Reduzir movimentos de câmara</label>
+      <button id="save-settings" class="primary-button">APLICAR CONFIGURAÇÕES</button>
+    </div>
+  </div>
+</section>
+    <section id="pause-screen" class="screen"><div class="modal"><div class="eyebrow">SINAL INTERROMPIDO</div><h2>TURNO EM PAUSA</h2><p>O complexo continua a respirar.</p><button id="resume-button">RETOMAR ↗</button><button id="pause-settings" class="secondary-button">CONFIGURAÇÕES</button><button id="pause-leave" class="ghost-button">SAIR DA SESSÃO</button></div></section>
     <section id="death-screen" class="screen"><div class="modal"><div class="eyebrow">REGISTO DE INCIDENTE // 04</div><h2>FIM DE TURNO</h2><p>O sinal vital deixou de responder.</p><button id="restart-button">REINICIAR TURNO ↗</button></div></section>
     <section id="ending-screen" class="screen"><div class="ending"><div class="eyebrow">TRANSPORTE INTERNO // ROTA NÃO CATALOGADA</div><h2>DESTINO: SETOR Z<br><em>INCUBADORA PROFUNDA</em></h2><p>O elevador não está a subir.</p><small>EIXO HORIZONTAL // TRILHO 09-B</small></div><div class="ending-black"></div></section>
+    <div id="touch-controls" aria-label="Controlos tácteis">
+  <div id="touch-stick"><div id="touch-stick-thumb"></div></div>
+  <div id="touch-actions">
+    <button id="touch-sprint" class="touch-action">CORRER</button>
+    <button id="touch-crouch" class="touch-action">AGACHAR</button>
+    <button id="touch-interact" class="touch-action">USAR</button>
+    <button id="touch-flashlight" class="touch-action">LUZ</button>
+    <button id="touch-emitter" class="touch-action emitter-action">ECO</button>
+    <button id="touch-pause" class="touch-action pause-action">PAUSA</button>
+  </div>
+</div>
     <div id="loading"><span>SS</span><small>A INICIALIZAR O COMPLEXO...</small></div>
   </main>
   <script type="module" src="/src/main.js"></script>
