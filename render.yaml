@@ -2,7 +2,7 @@ services:
   - type: web
     name: subterranean-shift
     runtime: static
-    buildCommand: unzip -o Subterranean-Shift-source.zip -d . && npm install && npm run build
+    buildCommand: npm install && npm run build
     staticPublishPath: ./dist
     autoDeploy: true
     routes:

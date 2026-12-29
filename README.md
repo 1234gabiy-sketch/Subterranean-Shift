@@ -1,29 +1,30 @@
 # Subterranean Shift
 
-Projeto completo do jogo 3D de terror na primeira pessoa. O código-fonte está no arquivo `Subterranean-Shift-source.zip` na raiz deste repositório.
+Jogo 3D de terror na primeira pessoa, passado no Complexo Geológico Sub-Zero. Construído com Three.js, Cannon-es e Vite; o monstro, o cenário e o dispositivo têm modelos procedurais para o jogo arrancar sem assets externos.
 
 ## Executar localmente
 
 ```bash
-unzip -o Subterranean-Shift-source.zip -d .
 npm install
 npm run dev
 ```
 
-Abre o endereço local mostrado pelo Vite. Controlos: WASD, Shift, Ctrl/C, E, F e Q/clique esquerdo.
+Abre o endereço indicado pelo Vite. Para compilar: `npm run build`.
+
+## Controlos
+
+- WASD: mover; Shift: correr; Ctrl/C: agachar.
+- E: interagir; F: lanterna; Q ou clique esquerdo: emissor sísmico.
+- Pulso rápido: ecolocalização durante 3 segundos.
+- Segurar e soltar: atordoamento de curto alcance durante 4 segundos.
+- O emissor aquece; a sobrecarga bloqueia-o por 8 segundos e atrai a criatura.
 
 ## Tripo3D opcional
 
-Cria um ficheiro `.env` a partir de `.env.example` e define `TRIPO_API_KEY`. Depois executa:
-
-```bash
-npm run assets:generate
-```
-
-Sem chave, o jogo usa modelos procedurais e não depende da API.
+Cria `.env` a partir de `.env.example` e define `TRIPO_API_KEY`. Depois executa `npm run assets:generate`. Sem chave, o jogo usa os modelos procedurais e continua jogável.
 
 ## Render
 
-O Blueprint `render.yaml` extrai o ZIP, instala dependências, executa o build Vite e publica `dist`. Liga este repositório ao Render através de **New → Blueprint**.
+O Blueprint `render.yaml` compila a raiz do projeto com `npm install && npm run build` e publica `dist`. Liga o repositório ao Render através de **New → Blueprint**.
 
-O build gera um site estático; não é necessário servidor Node em produção.
+O jogo é um site estático; não precisa de servidor Node em produção.

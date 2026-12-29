@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070a0b">
+  <meta name="description" content="Subterranean Shift — sobrevive ao turno nas profundezas do Complexo Geológico Sub-Zero.">
+  <title>Subterranean Shift</title>
+</head>
+<body>
+  <main id="game-root">
+    <div id="game-ui">
+      <header class="topline"><span>COMPLEXO GEOLÓGICO SUB-ZERO</span><span id="sector">TÚNEL DE ACESSO // NÍVEL -04</span></header>
+      <div id="reticle"><i></i><b></b></div>
+      <section class="hud hud-left">
+        <h3>ESTADO FÍSICO</h3>
+        <div class="meter-row"><span>ESTAMINA</span><div class="meter"><div id="stamina-fill" class="fill stamina-fill"></div></div></div>
+        <div class="meter-row"><span>EMISSOR</span><div class="meter"><div id="heat-fill" class="fill heat-fill"></div></div></div>
+        <small id="emitter-status">EMISSOR: ESTÁVEL</small>
+      </section>
+      <section class="hud hud-right">
+        <h3>OBJETIVO ATUAL</h3><p id="objective">Investiga o túnel de acesso.</p><small id="threat">SINAL BIOLÓGICO: NÃO CONFIRMADO</small>
+      </section>
+      <div id="message" role="status"></div>
+      <div id="prompt"></div>
+      <div id="subtitles"></div>
+      <div id="sonar"></div><div id="danger"></div><div id="fade"></div>
+    </div>
+
+    <section id="start-screen" class="screen visible">
+      <div class="title-block">
+        <div class="eyebrow">REGISTO DE TURNO 04 · ACESSO RESTRITO</div>
+        <h1>SUBTERRANEAN<br><em>SHIFT</em></h1>
+        <p class="tagline">A rocha não é a única coisa que se move lá em baixo.</p>
+        <div class="meta"><span>COMPLEXO GEOLÓGICO SUB-ZERO</span><span>SETOR DE CONTENÇÃO // -04</span></div>
+        <button id="start-button">INICIAR TURNO <b>↗</b></button>
+        <p class="small-note">Usa auscultadores. A escuridão não é um lugar seguro.</p>
+      </div>
+      <aside class="controls">
+        <h2>PROTOCOLO DE CAMPO</h2>
+        <div><kbd>W A S D</kbd><span>Movimento</span></div>
+        <div><kbd>SHIFT</kbd><span>Correr · consome estamina</span></div>
+        <div><kbd>CTRL / C</kbd><span>Agachar / esconder</span></div>
+        <div><kbd>E</kbd><span>Interagir</span></div>
+        <div><kbd>F</kbd><span>Lanterna de emergência</span></div>
+        <div><kbd>Q / CLIQUE</kbd><span>Emissor sísmico</span></div>
+        <p>Toque rápido: ecolocalização · Segurar e soltar: atordoamento.</p>
+      </aside>
+    </section>
+    <section id="pause-screen" class="screen"><div class="modal"><div class="eyebrow">SINAL INTERROMPIDO</div><h2>TURNO EM PAUSA</h2><p>O complexo continua a respirar.</p><button id="resume-button">RETOMAR ↗</button></div></section>
+    <section id="death-screen" class="screen"><div class="modal"><div class="eyebrow">REGISTO DE INCIDENTE // 04</div><h2>FIM DE TURNO</h2><p>O sinal vital deixou de responder.</p><button id="restart-button">REINICIAR TURNO ↗</button></div></section>
+    <section id="ending-screen" class="screen"><div class="ending"><div class="eyebrow">TRANSPORTE INTERNO // ROTA NÃO CATALOGADA</div><h2>DESTINO: SETOR Z<br><em>INCUBADORA PROFUNDA</em></h2><p>O elevador não está a subir.</p><small>EIXO HORIZONTAL // TRILHO 09-B</small></div><div class="ending-black"></div></section>
+    <div id="loading"><span>SS</span><small>A INICIALIZAR O COMPLEXO...</small></div>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

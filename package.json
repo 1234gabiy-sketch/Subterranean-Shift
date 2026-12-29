@@ -1,0 +1,21 @@
+{
+  "name": "subterranean-shift",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "First-person atmospheric 3D survival horror game.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "assets:generate": "node scripts/generate-tripo-assets.mjs"
+  },
+  "dependencies": {
+    "cannon-es": "^0.20.0",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  },
+  "engines": { "node": ">=20" }
+}

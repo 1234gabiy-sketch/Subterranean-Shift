@@ -1,17 +1,10 @@
-# Node
 node_modules/
 dist/
 .vite/
-
-# Secrets
 .env
 .env.*
 !.env.example
-
-# Generated Tripo assets (can be regenerated)
 public/models/*.glb
-
-# OS / editor
 .DS_Store
 .vscode/
 .idea/
