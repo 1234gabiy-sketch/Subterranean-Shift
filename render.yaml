@@ -20,7 +20,7 @@ services:
     autoDeploy: true
     envVars:
       - key: VITE_MULTIPLAYER_URL
-        value: wss://subterranean-shift-server.onrender.com
+        value: wss://subterranean-shift-server-twes.onrender.com
     routes:
       - type: rewrite
         source: /*

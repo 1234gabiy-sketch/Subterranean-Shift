@@ -50,7 +50,7 @@ export function setupMultiplayerUI({
   const url = import.meta.env.VITE_MULTIPLAYER_URL ||
     ((location.hostname === 'localhost' || location.hostname === '127.0.0.1')
       ? 'ws://localhost:3001'
-      : 'wss://subterranean-shift-server.onrender.com');
+      : 'wss://subterranean-shift-server-twes.onrender.com');
   let socket = null;
   let playerId = null;
   let room = null;
