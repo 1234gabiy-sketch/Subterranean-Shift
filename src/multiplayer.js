@@ -325,9 +325,10 @@ export function setupMultiplayerUI({
     get room(){return room;},
     get inRoom(){return Boolean(room);},
     get isHost(){return host;},
+    getRemoteTargets(){return [...remotes.entries()].map(([id,remote])=>({id,x:remote.target.x,z:remote.target.z,hidden:remote.hidden}));},
     sendPlayerState(state){send('player-state',{state});},
     sendMonsterState(state){send('monster-state',{state});},
-    sendGameEvent(event){send('game-event',{event});},
+    sendGameEvent(event,data={}){send('game-event',{event,data});},
     leave(){send('leave-room');},
     update(dt){
       for(const remote of remotes.values()){

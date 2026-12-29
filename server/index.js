@@ -121,10 +121,13 @@ wss.on('connection', socket => {
         }
         case 'game-event': {
           const room = manager.getRoomForPlayer(playerId);
-          const allowed = new Set(['crusher-trigger', 'sound-pulse', 'stun-request', 'overheat-whistle']);
+          const allowed = new Set(['crusher-trigger', 'sound-pulse', 'stun-request', 'overheat-whistle', 'player-killed']);
           if (room?.status === 'playing' && allowed.has(packet.event)) {
             const player = manager.getPlayer(playerId);
-            broadcastRoom(room, { type: 'game-event', event: packet.event, data: player?.state || {} });
+            const data = packet.event === 'player-killed'
+              ? { targetId: String(packet.data?.targetId || '').slice(0, 64) }
+              : (player?.state || {});
+            broadcastRoom(room, { type: 'game-event', event: packet.event, data });
           }
           break;
         }

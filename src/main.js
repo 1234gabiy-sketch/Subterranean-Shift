@@ -58,6 +58,7 @@ let multiplayer = null, remoteMonsterSnapshot = null, playerNetClock = 0, monste
 const touchInput = {x:0,y:0,sprint:false};
 const isTouchDevice = matchMedia('(pointer:coarse)').matches || navigator.maxTouchPoints > 0;
 let lastSound = new THREE.Vector3(0, 0, -5), monsterState = 'patrol', monsterAlert = 0, monsterStun = 0;
+const eliminatedPlayers = new Set();
 let footstepClock = 0, growlClock = 4, noiseClock = 0;
 const patrol = [new THREE.Vector3(0, 0, -5), new THREE.Vector3(3, 0, -9), new THREE.Vector3(-3, 0, -11), new THREE.Vector3(0, 0, -18)];
 let patrolIndex = 0;
@@ -489,13 +490,16 @@ function updateMonster(dt) {
     ui.threat.textContent=monsterState==='chase'?'AMEAÇA: APROXIMAÇÃO RÁPIDA':monsterState==='swim'?'SINAL SOB A ÁGUA':'SINAL BIOLÓGICO: INTERMITENTE';
     return;
   }
-  const playerPos=new THREE.Vector3(player.position.x,0,player.position.z);
+  const localTarget={id:multiplayer?.playerId||'local',x:player.position.x,z:player.position.z,hidden};
+  const candidates=[localTarget,...(multiplayer?.getRemoteTargets?.()||[])].filter(target=>!target.hidden&&!eliminatedPlayers.has(target.id));
   const pos=new THREE.Vector3(monsterPos.x,0,monsterPos.z);
+  const targetPlayer=candidates.sort((a,b)=>Math.hypot(a.x-pos.x,a.z-pos.z)-Math.hypot(b.x-pos.x,b.z-pos.z))[0]||null;
+  const playerPos=targetPlayer?new THREE.Vector3(targetPlayer.x,0,targetPlayer.z):lastSound.clone();
   const d=playerPos.distanceTo(pos);
+  const targetInWater=!!targetPlayer && targetPlayer.z<-13 && targetPlayer.z>-23.5;
   if(monsterStun>0) {monsterStun-=dt;monsterState='stunned';}
-  else if(player.position.z<-13 && player.position.z>-23.5) monsterState='swim';
-  else if(d<12.5 || monsterAlert>0) monsterState='chase';
-  else if(monsterState==='investigate' && monsterAlert>0) monsterState='investigate';
+  else if(targetInWater) monsterState='swim';
+  else if((targetPlayer && d<12.5) || monsterAlert>0) monsterState='chase';
   else monsterState='patrol';
   if(monsterAlert>0) monsterAlert-=dt;
   const swim=monsterState==='swim';
@@ -526,7 +530,13 @@ function updateMonster(dt) {
   } else {
     monster.procedural.children.forEach((child)=>{child.visible=true;});
   }
-  if(d<1.35 && !hidden && !crusherUsed && monsterState!=='stunned') killPlayer();
+  if(d<1.35 && targetPlayer && !crusherUsed && monsterState!=='stunned') {
+    if(targetPlayer.id===multiplayer?.playerId || targetPlayer.id==='local') killPlayer();
+    else if(multiplayer?.isHost && !eliminatedPlayers.has(targetPlayer.id)) {
+      eliminatedPlayers.add(targetPlayer.id);
+      multiplayer.sendGameEvent('player-killed',{targetId:targetPlayer.id});
+    }
+  }
   if(monsterState==='chase' && growlClock<=0) {tone(54,0.8,'sawtooth',0.11,pos);growlClock=4.5+Math.random()*2.5;}
   growlClock-=dt;
   ui.threat.textContent=monsterState==='chase'?'AMEAÇA: APROXIMAÇÃO RÁPIDA':monsterState==='swim'?'SINAL SOB A ÁGUA':'SINAL BIOLÓGICO: INTERMITENTE';
@@ -676,6 +686,7 @@ multiplayer = setupMultiplayerUI({
   onStart:startGame,
   onGameEvent:(event,data)=>{
     if(event==='crusher-trigger'&&!crusherUsed){crusherUsed=true;crusherAnim=0;monsterStun=99;monsterState='stunned';showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',2.5);}
+    if(event==='player-killed' && data.targetId===multiplayer?.playerId) killPlayer();
     if(multiplayer?.isHost && event==='sound-pulse') soundAt(new THREE.Vector3(data.x||0,0,data.z||0));
     if(multiplayer?.isHost && event==='overheat-whistle') {soundAt(new THREE.Vector3(data.x||0,0,data.z||0));monsterState='chase';monsterAlert=12;}
     if(multiplayer?.isHost && event==='stun-request') {
