@@ -56,3 +56,12 @@ test('5. ao sair o anfitrião, promove outro operador; elimina salas vazias', ()
   manager.leave('p2');
   assert.equal(manager.rooms.size, 0);
 });
+
+test('salas privadas não aparecem na procura pública',()=>{const m=setup();m.create('p1',{name:'Privada',isPrivate:true});assert.equal(m.publicRooms().length,0);});
+test('nome e avatar são limpos antes de guardar',()=>{const m=setup();m.create('p1',{playerName:'<b>Hacker</b>',avatar:{color:'#ff00ff',suit:'face'}});const p=m.getPlayer('p1');assert.equal(p.name,'bHacker/b');assert.deepEqual(p.avatar,{color:'#69776b',suit:'utility'});});
+test('posições inválidas são saneadas e ficam dentro dos limites',()=>{const m=setup();m.create('p1',{});m.updatePlayerState('p1',{x:999,y:Infinity,z:-999,yaw:NaN,sprinting:true});const s=m.getPlayer('p1').state;assert.equal(s.x,100);assert.equal(s.y,0);assert.equal(s.z,-100);assert.equal(s.yaw,0);assert.equal(s.sprinting,true);});
+test('só o anfitrião consegue atualizar o estado do monstro',()=>{const m=setup(),r=m.create('p1',{});m.join(r.code,'p2',{});m.setReady('p2',true);m.startMatch('p1');assert.equal(m.setMonsterState('p2',{x:9}),null);assert.equal(m.setMonsterState('p1',{x:9}).monsterState.x,9);});
+test('não aceita prontidão depois de a partida arrancar',()=>{const m=setup(),r=m.create('p1',{});m.join(r.code,'p2',{});m.setReady('p2',true);m.startMatch('p1');assert.throws(()=>m.setReady('p2',false),/à espera/);});
+test('não permite entrar numa sala que já começou',()=>{const m=setup(),r=m.create('p1',{});m.join(r.code,'p2',{});m.setReady('p2',true);m.startMatch('p1');assert.throws(()=>m.join(r.code,'p3',{}),/já começou/);});
+test('sair de um jogador que não pertence a sala não altera a sala',()=>{const m=setup(),r=m.create('p1',{});assert.equal(m.leave('missing'),null);assert.equal(r.players.size,1);});
+test('o anfitrião conserva a sala se for um convidado a sair',()=>{const m=setup(),r=m.create('p1',{});m.join(r.code,'p2',{});m.leave('p2');assert.equal(r.ownerId,'p1');assert.equal(r.players.size,1);});

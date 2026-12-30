@@ -56,7 +56,7 @@ export class RoomManager {
       name: cleanName(playerName),
       avatar: cleanAvatar(avatar),
       ready: true,
-      state: { x: 0, y: 0, z: 0, yaw: 0, crouched: false, hidden: false }
+      state: { x: 0, y: 0, z: 0, yaw: 0, crouched: false, hidden: false, sprinting: false }
     });
     this.rooms.set(code, room);
     this.playerRooms.set(playerId, code);
@@ -76,7 +76,7 @@ export class RoomManager {
       name: cleanName(name),
       avatar: cleanAvatar(avatar),
       ready: false,
-      state: { x: 0, y: 0, z: 0, yaw: 0, crouched: false, hidden: false }
+      state: { x: 0, y: 0, z: 0, yaw: 0, crouched: false, hidden: false, sprinting: false }
     });
     this.playerRooms.set(playerId, code);
     return room;
@@ -132,7 +132,8 @@ export class RoomManager {
       z: finite(state.z, -100, 100),
       yaw: finite(state.yaw, -Math.PI * 4, Math.PI * 4),
       crouched: Boolean(state.crouched),
-      hidden: Boolean(state.hidden)
+      hidden: Boolean(state.hidden),
+      sprinting: Boolean(state.sprinting)
     };
     if (state.avatar) player.avatar = cleanAvatar(state.avatar);
     return { room, player };

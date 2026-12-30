@@ -3,6 +3,8 @@ import * as CANNON from 'cannon-es';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { setupMultiplayerUI } from './multiplayer.js';
 import { createCampaign, beginCampaignMissions, completeCampaignMission, containCampaignMonster, finishCampaignExtraction } from './campaign.js';
+import { getMovementIntent, getMovementSpeed, approachVelocity, updateStamina } from './player-controller.js';
+import { getGraphicsProfile } from './game-settings.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
@@ -38,8 +40,42 @@ const clock = new THREE.Clock();
 const keys = new Set();
 const worldMeshes = [];
 const staticBodies = [];
-const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d8983, roughness: 0.96 });
-const concreteMat = new THREE.MeshStandardMaterial({ color: 0x626f70, roughness: 0.94 });
+function createSurfaceTextures(baseHex, seed, repeatX = 3, repeatY = 3) {
+  const size = 128;
+  const colorCanvas = document.createElement('canvas'), heightCanvas = document.createElement('canvas');
+  colorCanvas.width = colorCanvas.height = heightCanvas.width = heightCanvas.height = size;
+  const colorContext = colorCanvas.getContext('2d'), heightContext = heightCanvas.getContext('2d');
+  const colorData = colorContext.createImageData(size, size), heightData = heightContext.createImageData(size, size);
+  const base = new THREE.Color(baseHex);
+  const toSrgb = value => value <= 0.0031308 ? value * 12.92 : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const i = (y * size + x) * 4;
+    const grain = Math.sin((x + seed) * 0.19) * Math.cos((y - seed) * 0.16);
+    const fleck = Math.sin((x * 0.73 + y * 1.17 + seed) * 1.9) * 0.5;
+    const variation = 0.76 + Math.min(1, Math.max(-1, grain * 0.12 + fleck * 0.08)) * 0.28;
+    const h = Math.round(112 + (grain * 0.5 + fleck * 0.5) * 58 + 28 * Math.sin((x + y) * 0.065 + seed));
+    colorData.data[i] = Math.round(255 * toSrgb(Math.min(1, base.r * variation)));
+    colorData.data[i + 1] = Math.round(255 * toSrgb(Math.min(1, base.g * variation)));
+    colorData.data[i + 2] = Math.round(255 * toSrgb(Math.min(1, base.b * variation)));
+    colorData.data[i + 3] = 255;
+    heightData.data[i] = heightData.data[i + 1] = heightData.data[i + 2] = h;
+    heightData.data[i + 3] = 255;
+  }
+  colorContext.putImageData(colorData, 0, 0);
+  heightContext.putImageData(heightData, 0, 0);
+  const map = new THREE.CanvasTexture(colorCanvas), bumpMap = new THREE.CanvasTexture(heightCanvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  for (const texture of [map, bumpMap]) {
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(repeatX, repeatY);
+    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  }
+  return { map, bumpMap };
+}
+const rockTextures = createSurfaceTextures('#7d8983', 17, 3, 5);
+const concreteTextures = createSurfaceTextures('#626f70', 43, 2, 3);
+const rockMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: rockTextures.map, bumpMap: rockTextures.bumpMap, bumpScale: 0.055, roughness: 0.96 });
+const concreteMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: concreteTextures.map, bumpMap: concreteTextures.bumpMap, bumpScale: 0.035, roughness: 0.91 });
 const darkMat = new THREE.MeshStandardMaterial({ color: 0x263031, roughness: 0.98 });
 const rustMat = new THREE.MeshStandardMaterial({ color: 0x64402e, metalness: 0.6, roughness: 0.86 });
 const metalMat = new THREE.MeshStandardMaterial({ color: 0x394244, metalness: 0.86, roughness: 0.55 });
@@ -147,6 +183,15 @@ function buildEnvironment() {
   const waterLine = new THREE.Mesh(new THREE.PlaneGeometry(9.4, 10.8), new THREE.MeshBasicMaterial({ color: 0x2d6870, transparent: true, opacity: 0.16, wireframe: true }));
   waterLine.rotation.x = -Math.PI / 2; waterLine.position.set(0, 0.44, -18); scene.add(waterLine);
   addLight(0x1e6670, 1.4, 13, 0, 3.8, -18);
+  const puddleMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x42686b, metalness: 0.58, roughness: 0.13, clearcoat: 1,
+    transparent: true, opacity: 0.58, depthWrite: false
+  });
+  for (const [x,z,r] of [[-2.8,-15.6,1.1],[2.5,-18.3,1.4],[-1.3,-21.0,0.8],[3.1,-28.2,0.9]]) {
+    const puddle = new THREE.Mesh(new THREE.CircleGeometry(r, 28), puddleMaterial);
+    puddle.rotation.x = -Math.PI / 2; puddle.position.set(x, 0.012, z);
+    puddle.scale.y = 0.58; scene.add(puddle);
+  }
   makeSign('TUNEIS ALAGADOS // PRESSAO INSTAVEL', 0, 4.25, -13.1, '#79c2c1');
   // Ceiling stalactites.
   for (let i=0;i<32;i++) {
@@ -204,9 +249,22 @@ function createDevice() {
   return { device, emitterLight };
 }
 function createFlashlight() {
-  const spot = new THREE.SpotLight(0xe4f0e9, 8.5, 22, Math.PI/5.5, 0.48, 1.2);
+  const spot = new THREE.SpotLight(0xe4f0e9, 12, 28, Math.PI/6, 0.42, 1.25);
   camera.add(spot); spot.position.set(0.1, -0.05, 0.05); spot.target.position.set(0,0,-1); camera.add(spot.target);
   return spot;
+}
+function createDustField() {
+  const count = 260, positions = new Float32Array(count * 3);
+  for (let i=0;i<count;i++) {
+    positions[i*3]=(Math.random()-0.5)*8.6;
+    positions[i*3+1]=0.25+Math.random()*4.5;
+    positions[i*3+2]=12-Math.random()*46;
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.BufferAttribute(positions,3));
+  const material=new THREE.PointsMaterial({color:0xb9d1c9,size:0.028,transparent:true,opacity:0.28,depthWrite:false,sizeAttenuation:true});
+  const points=new THREE.Points(geometry,material);
+  points.frustumCulled=false;scene.add(points);return points;
 }
 function createMonster() {
   const g = new THREE.Group();
@@ -241,16 +299,23 @@ function createMonster() {
 }
 
 const map = buildEnvironment();
+const dustField = createDustField();
 const device = createDevice();
 const flashlight = createFlashlight();
 const monster = createMonster();
 const monsterPos = monster.group.position;
 monster.group.visible = false;
-const player = new CANNON.Body({ mass: 72, position: new CANNON.Vec3(0,0.62,11.8), fixedRotation: true, linearDamping: 0.06, angularDamping: 1 });
+const player = new CANNON.Body({ mass: 72, position: new CANNON.Vec3(0,0.62,11.8), fixedRotation: true, linearDamping: 0.025, angularDamping: 1 });
 player.addShape(new CANNON.Sphere(0.36));
 physics.addBody(player);
 const ambient = new THREE.HemisphereLight(0x9bb7b5, 0x343b34, 1.35); scene.add(ambient);
-const fillLight = new THREE.DirectionalLight(0xc3d4c8, 1.15); fillLight.position.set(-4, 9, 8); scene.add(fillLight);
+const fillLight = new THREE.DirectionalLight(0xc3d4c8, 1.55); fillLight.position.set(-10, 18, 8); fillLight.castShadow = true;
+fillLight.shadow.mapSize.set(1024, 1024);
+fillLight.shadow.camera.near = 0.5; fillLight.shadow.camera.far = 75;
+fillLight.shadow.camera.left = -15; fillLight.shadow.camera.right = 15;
+fillLight.shadow.camera.top = 15; fillLight.shadow.camera.bottom = -18;
+fillLight.shadow.bias = -0.00015; fillLight.shadow.normalBias = 0.025;
+fillLight.shadow.camera.updateProjectionMatrix(); scene.add(fillLight);
 const entranceLight = addLight(0x9ec5c8, 2.7, 23, 0, 4.6, 8);
 addLight(0xffc58a, 1.8, 12, -4.3, 4.7, -3);
 addLight(0x61b8c0, 2.0, 16, 4.3, 4.7, -17);
@@ -443,7 +508,7 @@ function stun() {
   }
 }
 function beginEmitter() {
-  if(emitterHeld || lockout>0 || !started || paused) return;
+  if(emitterHeld || lockout>0 || !started || paused || introCinematic) return;
   emitterHeld=true; heldAt=performance.now(); device.emitterLight.intensity=2.8;
 }
 function releaseEmitter() {
@@ -519,6 +584,7 @@ function interact() {
     hidden=!hidden; crouched=hidden; showMessage(hidden?'ESCONDIDO NO DUTO':'SAÍSTE DO DUTO',2); tone(hidden?180:260,0.2,'triangle',0.08); return;
   }
   if(p.distanceTo(new THREE.Vector3(-6,0,-30.4))<2.6) {
+    if (multiplayer?.inRoom && !multiplayer.isHost) { showMessage('SÓ O ANFITRIÃO PODE ATIVAR A PRENSA.', 2.4); return; }
     if (campaign.phase !== 'monster') { showMessage('A PRENSA SÓ PODE SER ARMADA DEPOIS DA FALHA DE CONFINAMENTO.', 2.7); return; }
     if(crusherUsed) {showMessage('PRENSA BLOQUEADA // CONTENÇÃO CONCLUÍDA',2);return;}
     const d=p.distanceTo(new THREE.Vector3(monsterPos.x,0,monsterPos.z));
@@ -549,7 +615,7 @@ function updateCinematic(dt) {
   player.position.set(x, 0.62, z);
   player.velocity.set(0, 0, 0);
   localOperator.group.position.set(x, 0, z);
-  localOperator.group.rotation.y = Math.sin(t * Math.PI * 1.4) * 0.08;
+  localOperator.group.rotation.y = Math.PI + Math.sin(t * Math.PI * 1.4) * 0.08;
   const stride = Math.sin(cinematicClock * 8.5) * (1 - t * 0.35);
   localOperator.legs[0].rotation.x = stride;
   localOperator.legs[1].rotation.x = -stride;
@@ -569,30 +635,23 @@ function updateCinematic(dt) {
 }
 function updatePlayer(dt) {
   const water=player.position.z<-13 && player.position.z>-23.5;
-  const forward=new THREE.Vector3(Math.sin(yaw),0,-Math.cos(yaw));
-  const right=new THREE.Vector3(Math.cos(yaw),0,Math.sin(yaw));
-  const move=new THREE.Vector3();
-  if(keys.has('KeyW') || touchInput.y < -0.18) move.add(forward);
-  if(keys.has('KeyS') || touchInput.y > 0.18) move.sub(forward);
-  if(keys.has('KeyD') || touchInput.x > 0.18) move.add(right);
-  if(keys.has('KeyA') || touchInput.x < -0.18) move.sub(right);
-  if(move.lengthSq()>0) move.normalize();
-  const sprint=(keys.has('ShiftLeft') || touchInput.sprint) && stamina>1 && !crouched && move.lengthSq()>0;
-  let speed=sprint?7.2:5.25;
-  if(crouched) speed=2.5;
-  if(water) speed*=0.78;
-  if(sprint) stamina=Math.max(0,stamina-dt*23); else stamina=Math.min(100,stamina+dt*(crouched?17:11));
-  player.velocity.x=move.x*speed;
-  player.velocity.z=move.z*speed;
+  const move=getMovementIntent(keys,touchInput,yaw);
+  const moving=move.magnitude>0.01;
+  const sprint=(keys.has('ShiftLeft') || touchInput.sprint) && stamina>1 && !crouched && moving;
+  const speed=getMovementSpeed({sprintRequested:sprint,stamina,crouched,inWater:water});
+  if(moving) player.wakeUp();
+  player.velocity.x=approachVelocity(player.velocity.x,move.x*speed,dt,24);
+  player.velocity.z=approachVelocity(player.velocity.z,move.z*speed,dt,24);
+  stamina=updateStamina(stamina,dt,sprint);
   if(player.position.y<0.25) {player.position.y=0.38;player.velocity.y=Math.max(0,player.velocity.y);}
   const cameraY=crouched?1.05:1.55;
   camera.position.set(player.position.x,player.position.y+cameraY,player.position.z);
   camera.rotation.set(pitch,yaw,0,'YXZ');
-  if(move.lengthSq()>0) {
+  if(moving) {
     footstepClock-=dt;
-    if(footstepClock<=0) {tone(water?90:65,0.07,'triangle',0.025);footstepClock=sprint?0.27:0.42;}
+    if(footstepClock<=0) {tone(water?90:65,0.07,'triangle',sprint?0.04:0.028);footstepClock=sprint?0.23:0.34;}
   }
-  if(flashlightOn) flashlight.intensity=4.2+(Math.random()<0.018?-2.8:0);
+  flashlight.intensity=flashlightOn?12:0;
   ui.stamina.style.width=stamina+'%';
 }
 function updateMonster(dt) {
@@ -601,7 +660,12 @@ function updateMonster(dt) {
     ui.threat.textContent = 'SINAL BIOLÓGICO: NÃO CONFIRMADO';
     return;
   }
-  if(multiplayer?.inRoom && !multiplayer.isHost && remoteMonsterSnapshot) {
+  if(multiplayer?.inRoom && !multiplayer.isHost) {
+    if(!remoteMonsterSnapshot) {
+      monster.group.visible=false;
+      ui.threat.textContent='A SINCRONIZAR SINAL DA EQUIPA...';
+      return;
+    }
     const target=remoteMonsterSnapshot;
     monster.group.position.lerp(new THREE.Vector3(target.x,target.y,target.z),Math.min(1,dt*9));
     monster.group.rotation.y=target.yaw||0;
@@ -687,7 +751,7 @@ function updateHUD(dt) {
   playerNetClock-=dt;
   if(multiplayer?.inRoom && started && playerNetClock<=0) {
     playerNetClock=0.09;
-    multiplayer.sendPlayerState({state:{x:player.position.x,y:player.position.y,z:player.position.z,yaw,crouched,hidden,avatar:avatarConfig,name:'Operador'}});
+    multiplayer.sendPlayerState({x:player.position.x,y:player.position.y,z:player.position.z,yaw,crouched,hidden,sprinting:keys.has('ShiftLeft')||touchInput.sprint,avatar:avatarConfig});
   }
   if(lockout>0) {lockout=Math.max(0,lockout-dt);ui.emitter.textContent='BLOQUEADO: '+lockout.toFixed(1)+'s';}
   else ui.emitter.textContent=heat>70?'EMISSOR: SOBREAQUECIDO':'EMISSOR: ESTÁVEL';
@@ -737,6 +801,8 @@ function update(dt) {
   updateHUD(dt);
   multiplayer?.update(dt);
   map.waterLine.material.opacity=0.12+Math.sin(elapsed*2)*0.06;
+  dustField.rotation.y=Math.sin(elapsed*0.12)*0.025;
+  dustField.position.y=Math.sin(elapsed*0.7)*0.055;
 }
 
 let touchStickPointer=null,touchLookPointer=null,lastTouchPoint=null;
@@ -757,7 +823,7 @@ function setupTouchControls() {
   hold('touch-sprint',()=>{touchInput.sprint=true;$('touch-sprint').classList.add('active');},()=>{touchInput.sprint=false;$('touch-sprint').classList.remove('active');});
   $('touch-crouch').addEventListener('click',()=>{crouched=!crouched;$('touch-crouch').classList.toggle('active',crouched);});
   $('touch-interact').addEventListener('click',interact);
-  $('touch-flashlight').addEventListener('click',()=>{flashlightOn=!flashlightOn;flashlight.intensity=flashlightOn?4.2:0;$('touch-flashlight').classList.toggle('active',flashlightOn);});
+  $('touch-flashlight').addEventListener('click',()=>{flashlightOn=!flashlightOn;flashlight.intensity=flashlightOn?12:0;$('touch-flashlight').classList.toggle('active',flashlightOn);});
   hold('touch-emitter',beginEmitter,releaseEmitter);
   $('touch-pause').addEventListener('click',()=>{paused=true;ui.pause.classList.add('visible');});
 }
@@ -800,7 +866,7 @@ function setupInput() {
   document.addEventListener('keydown',(e)=>{
     if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)) e.preventDefault();
     if(keys.has(e.code)) return; keys.add(e.code);
-    if(e.code==='KeyF') {flashlightOn=!flashlightOn;flashlight.intensity=flashlightOn?4.2:0; tone(260,0.08,'square',0.04);}
+    if(e.code==='KeyF') {flashlightOn=!flashlightOn;flashlight.intensity=flashlightOn?12:0; tone(260,0.08,'square',0.04);}
     if(e.code==='KeyE') interact();
     if(e.code==='KeyC'||e.code==='ControlLeft'||e.code==='ControlRight') {crouched=true; if(hidden) hidden=false;}
     if(e.code==='KeyQ') beginEmitter();
@@ -841,7 +907,14 @@ multiplayer = setupMultiplayerUI({
     }
   },
   onMonsterState:state=>{remoteMonsterSnapshot=state;},
-  onSettings:value=>{audioVolume=value.volume/100;lookSensitivity=value.sensitivity/100;reduceCameraMotion=value.reduceMotion;const limit=value.quality==='low'?1:value.quality==='high'?1.85:1.45;renderer.setPixelRatio(Math.min(devicePixelRatio||1,limit));renderer.setSize(innerWidth,innerHeight);}
+  onSettings:value=>{
+    audioVolume=value.volume/100; lookSensitivity=value.sensitivity/100; reduceCameraMotion=value.reduceMotion;
+    const profile=getGraphicsProfile(value.quality,devicePixelRatio||1);
+    renderer.setPixelRatio(profile.pixelRatio); renderer.shadowMap.enabled=profile.shadows; fillLight.castShadow=profile.shadows;
+    fillLight.shadow.mapSize.set(profile.shadowMapSize,profile.shadowMapSize);
+    if(fillLight.shadow.map){fillLight.shadow.map.dispose();fillLight.shadow.map=null;}
+    fillLight.shadow.needsUpdate=true; renderer.setSize(innerWidth,innerHeight);
+  }
 });
 ui.loading.classList.add('done');
 setTimeout(()=>ui.loading.remove(),900);

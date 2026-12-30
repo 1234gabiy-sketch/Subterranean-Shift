@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import { sanitizeSettings } from './game-settings.js';
 
-const ROOM_SCREENS = ['menu-screen','lobby-screen','waiting-screen','avatar-screen','settings-screen'];
+const ROOM_SCREENS = ['menu-screen','lobby-screen','waiting-screen','avatar-screen','settings-screen','pause-screen'];
 const DEFAULT_AVATAR = { color:'#69776b', suit:'utility' };
 const ALLOWED_COLORS = new Set(['#69776b','#65727b','#8a6547','#77727d','#aaa18a']);
 const ALLOWED_SUITS = new Set(['utility','heavy','hazmat']);
@@ -10,6 +11,15 @@ function readStored(key, fallback) {
 }
 function writeStored(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+export function normalizePlayerStatePayload(value = {}) {
+  const source = value && value.state && typeof value.state === 'object' ? value.state : value;
+  const finite = number => Number.isFinite(Number(number)) ? Number(number) : 0;
+  return {
+    x: finite(source.x), y: finite(source.y), z: finite(source.z), yaw: finite(source.yaw),
+    crouched: Boolean(source.crouched), hidden: Boolean(source.hidden), sprinting: Boolean(source.sprinting),
+    avatar: cleanAvatar(source.avatar)
+  };
 }
 function cleanAvatar(value = {}) {
   return {
@@ -32,12 +42,14 @@ function facelessAvatar(config = DEFAULT_AVATAR) {
   collar.rotation.x=Math.PI/2; collar.position.y=1.46; group.add(collar);
   const pack = new THREE.Mesh(new THREE.BoxGeometry(0.42,0.52,0.23),dark);
   pack.position.set(0,1.08,0.34); group.add(pack);
+  const legs=[];
   for (const side of [-1,1]) {
     const shoulder = new THREE.Mesh(new THREE.SphereGeometry(suit==='heavy'?0.22:0.18,8,7),bodyMat);
     shoulder.position.set(side*(suit==='heavy'?0.4:0.38),1.28,0); group.add(shoulder);
     const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.12,0.42,3,6),dark);
-    leg.position.set(side*0.16,0.36,0); group.add(leg);
+    leg.position.set(side*0.16,0.36,0); group.add(leg); legs.push(leg);
   }
+  group.userData.legs=legs;
   // Cabeça: capacete opaco totalmente liso, sem olhos, nariz, boca, visor ou marcas faciais.
   return group;
 }
@@ -61,6 +73,16 @@ export function setupMultiplayerUI({
   const remotes = new Map();
 
   const el = id => document.getElementById(id);
+  const disposeAvatar = group => {
+    scene.remove(group);
+    group.traverse(object => {
+      object.geometry?.dispose?.();
+      if (object.material) {
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        materials.forEach(material => material.dispose());
+      }
+    });
+  };
   const send = (type, payload = {}) => {
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type, ...payload }));
   };
@@ -81,14 +103,7 @@ export function setupMultiplayerUI({
   const removeRemote = id => {
     const remote = remotes.get(id);
     if (!remote) return;
-    scene.remove(remote.group);
-    remote.group.traverse(object => {
-      object.geometry?.dispose?.();
-      if (object.material) {
-        const list = Array.isArray(object.material) ? object.material : [object.material];
-        list.forEach(material => material.dispose());
-      }
-    });
+    disposeAvatar(remote.group);
     remotes.delete(id);
   };
   const clearRemotes = () => [...remotes.keys()].forEach(removeRemote);
@@ -99,18 +114,19 @@ export function setupMultiplayerUI({
     if (!remote) {
       const group = facelessAvatar(avatar);
       scene.add(group);
-      remote = { group, target: new THREE.Vector3(), yaw:0, crouched:false, hidden:false, avatar };
+      remote = { group, target: new THREE.Vector3(), yaw:Math.PI, crouched:false, hidden:false, sprinting:false, animationClock:0, avatar };
       remotes.set(id, remote);
     } else if (remote.avatar.color !== avatar.color || remote.avatar.suit !== avatar.suit) {
-      scene.remove(remote.group);
+      disposeAvatar(remote.group);
       remote.group = facelessAvatar(avatar);
       scene.add(remote.group);
       remote.avatar = avatar;
     }
     remote.target.set(Number(state.x)||0,0,Number(state.z)||0);
-    remote.yaw = Number(state.yaw)||0;
+    remote.yaw = (Number(state.yaw)||0) + Math.PI;
     remote.crouched = Boolean(state.crouched);
     remote.hidden = Boolean(state.hidden);
+    remote.sprinting = Boolean(state.sprinting);
   };
   const syncRoomPlayers = players => {
     const seen = new Set();
@@ -259,10 +275,11 @@ export function setupMultiplayerUI({
   }
 
   function loadSettings() {
-    const value = readStored('ss-settings',{volume:70,sensitivity:100,quality:'medium',reduceMotion:true});
+    const value = sanitizeSettings(readStored('ss-settings',{}));
     el('audio-volume').value=value.volume; el('audio-value').textContent=value.volume+'%';
     el('look-sensitivity').value=value.sensitivity; el('sensitivity-value').textContent=value.sensitivity+'%';
     el('graphics-quality').value=value.quality; el('reduce-motion').checked=value.reduceMotion;
+    return value;
   }
 
   function bindUI() {
@@ -307,17 +324,19 @@ export function setupMultiplayerUI({
     el('audio-volume').addEventListener('input',event=>el('audio-value').textContent=event.target.value+'%');
     el('look-sensitivity').addEventListener('input',event=>el('sensitivity-value').textContent=event.target.value+'%');
     el('save-settings').addEventListener('click',()=>{
-      const value={
+      const value=sanitizeSettings({
         volume:Number(el('audio-volume').value),
         sensitivity:Number(el('look-sensitivity').value),
         quality:el('graphics-quality').value,
         reduceMotion:el('reduce-motion').checked
-      };
+      });
       writeStored('ss-settings',value);onSettings(value);showScreen(settingsReturnScreen);
     });
   }
 
   bindUI();
+  const initialSettings=loadSettings();
+  onSettings(initialSettings);
   connect();
 
   return {
@@ -326,7 +345,7 @@ export function setupMultiplayerUI({
     get inRoom(){return Boolean(room);},
     get isHost(){return host;},
     getRemoteTargets(){return [...remotes.entries()].map(([id,remote])=>({id,x:remote.target.x,z:remote.target.z,hidden:remote.hidden}));},
-    sendPlayerState(state){send('player-state',{state});},
+    sendPlayerState(state){send('player-state',{state:normalizePlayerStatePayload(state)});},
     sendMonsterState(state){send('monster-state',{state});},
     sendGameEvent(event,data={}){send('game-event',{event,data});},
     leave(){send('leave-room');},
@@ -337,6 +356,10 @@ export function setupMultiplayerUI({
         remote.group.position.y=THREE.MathUtils.damp(remote.group.position.y,remote.crouched?0.68:0,9,dt);
         remote.group.rotation.y=THREE.MathUtils.damp(remote.group.rotation.y,remote.yaw,9,dt);
         remote.group.scale.y=remote.crouched?0.76:1;
+        const distance=Math.hypot(remote.target.x-remote.group.position.x,remote.target.z-remote.group.position.z);
+        const legs=remote.group.userData.legs||[];
+        if(distance>0.035){remote.animationClock+=dt*(remote.sprinting?13:9);const swing=Math.sin(remote.animationClock)*0.48;if(legs[0])legs[0].rotation.x=swing;if(legs[1])legs[1].rotation.x=-swing;}
+        else {for(const leg of legs)leg.rotation.x=THREE.MathUtils.damp(leg.rotation.x,0,10,dt);}
         remote.group.visible=!remote.hidden;
       }
     }

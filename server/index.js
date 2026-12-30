@@ -6,6 +6,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { RoomManager } from './room-manager.js';
 
 const PORT = Number(process.env.PORT || 3001);
+const MISSION_POSITIONS = Object.freeze({ 'restore-power': { x: -3.35, z: -12.6 }, 'stabilize-pressure': { x: 3.35, z: -22.6 } });
 export function createGateway({ maxPlayers = 4 } = {}) {
   const manager = new RoomManager({ maxPlayers });
   const clients = new Map();
@@ -58,11 +59,13 @@ export function createGateway({ maxPlayers = 4 } = {}) {
           case 'list-rooms':
             send(socket, { type: 'public-rooms', rooms: manager.publicRooms() }); break;
           case 'create-room': {
+            depart(playerId);
             const room = manager.create(playerId, { name: packet.name, playerName: packet.playerName, isPrivate: packet.isPrivate, avatar: packet.avatar });
             send(socket, { type: 'room-joined', playerId, isHost: true, room: manager.serialize(room) });
             broadcastPublicRooms(); break;
           }
           case 'join-room': {
+            depart(playerId);
             const room = manager.join(packet.code, playerId, { name: packet.name, avatar: packet.avatar });
             send(socket, { type: 'room-joined', playerId, isHost: false, room: manager.serialize(room) });
             broadcastRoomState(room); broadcastPublicRooms(); break;
@@ -92,18 +95,23 @@ export function createGateway({ maxPlayers = 4 } = {}) {
             const allowed = new Set(['crusher-trigger', 'sound-pulse', 'stun-request', 'overheat-whistle', 'player-killed', 'mission-complete', 'mission-progress']);
             if (!allowed.has(packet.event)) break;
             const player = manager.getPlayer(playerId);
+            const hostOnlyEvents = new Set(['crusher-trigger', 'player-killed', 'mission-progress']);
+            if (hostOnlyEvents.has(packet.event) && room.ownerId !== playerId) break;
             let data;
             if (packet.event === 'player-killed') {
-              data = { targetId: String(packet.data?.targetId || '').slice(0, 64) };
+              const targetId = String(packet.data?.targetId || '').slice(0, 64);
+              if (!targetId || targetId === playerId || !room.players.has(targetId)) break;
+              data = { targetId };
             } else if (packet.event === 'mission-complete') {
-              data = { missionId: ['restore-power', 'stabilize-pressure'].includes(packet.data?.missionId) ? packet.data.missionId : '', x: player?.state?.x || 0, z: player?.state?.z || 0 };
+              const destination = MISSION_POSITIONS[packet.data?.missionId];
+              if (!destination || Math.hypot((player?.state?.x || 0) - destination.x, (player?.state?.z || 0) - destination.z) > 4.5) break;
+              data = { missionId: packet.data.missionId, x: player.state.x, z: player.state.z };
             } else if (packet.event === 'mission-progress') {
-              if (room.ownerId !== playerId) break;
               const missionId = ['restore-power', 'stabilize-pressure'].includes(packet.data?.missionId) ? packet.data.missionId : '';
               if (!missionId) break;
               data = { missionId };
             } else data = player?.state || {};
-            broadcastRoom(room, { type: 'game-event', event: packet.event, data }); break;
+            broadcastRoom(room, { type: 'game-event', event: packet.event, data }, packet.event === 'mission-progress' ? playerId : null); break;
           }
           default:
             reportError(socket, new Error('Comando desconhecido.'));

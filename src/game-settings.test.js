@@ -1,0 +1,10 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {sanitizeSettings,getGraphicsProfile,DEFAULT_SETTINGS} from './game-settings.js';
+test('preferências vazias usam valores seguros',()=>assert.deepEqual(sanitizeSettings({}),DEFAULT_SETTINGS));
+test('volume e sensibilidade são limitados',()=>assert.deepEqual(sanitizeSettings({volume:200,sensitivity:10}),{volume:100,sensitivity:40,quality:'medium',reduceMotion:true}));
+test('qualidade inválida volta a média',()=>assert.equal(sanitizeSettings({quality:'ultra'}).quality,'medium'));
+test('redução de movimento é convertida em booleano',()=>assert.equal(sanitizeSettings({reduceMotion:0}).reduceMotion,false));
+test('perfil baixo desativa sombras e limita resolução',()=>assert.deepEqual(getGraphicsProfile('low',3),{pixelRatio:1,shadows:false,shadowMapSize:512}));
+test('perfil médio e alto ativam sombras com qualidade crescente',()=>{const a=getGraphicsProfile('medium',2),b=getGraphicsProfile('high',2);assert.ok(a.shadows&&b.shadows&&b.pixelRatio>a.pixelRatio&&b.shadowMapSize>a.shadowMapSize);});
+test('perfil desconhecido usa perfil médio',()=>assert.deepEqual(getGraphicsProfile('unknown',1),getGraphicsProfile('medium',1)));

@@ -59,3 +59,10 @@ input:focus,select:focus{border-color:#b67858}.check-line{display:flex!important
 #controls-tip{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);max-width:calc(100% - 24px);padding:7px 12px;background:#071012c9;border:1px solid #82958b55;color:#d4e0d7;font-size:9px;letter-spacing:.07em;text-align:center;white-space:nowrap;pointer-events:none}
 @media(max-width:850px){#controls-tip{bottom:8px;font-size:7px;letter-spacing:0;padding:6px 8px;max-width:calc(100% - 16px)}#prompt{bottom:31%;font-size:10px}.touch-device .hud{background:#101918ef}}
 @media(max-height:620px){.hud{top:48px;padding:8px 10px}.hud h3{margin-bottom:5px}.hud p{font-size:12px}.menu-main h1{font-size:60px}}
+
+/* Melhor contraste de informação e controlos tácteis maiores. */
+@media(max-width:850px){
+  #touch-stick{width:148px;height:148px;left:16px;bottom:22px}
+  #touch-actions{right:12px;bottom:18px;grid-template-columns:repeat(2,minmax(64px,74px));gap:7px}
+  .touch-action{min-height:54px;font-size:9px}
+}

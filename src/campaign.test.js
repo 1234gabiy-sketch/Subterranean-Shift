@@ -37,3 +37,8 @@ test('a prensa e o elevador exigem a sequência correta', () => {
   assert.equal(finishCampaignExtraction(trapped.campaign).extracted,true);
   assert.equal(finishCampaignExtraction(state).extracted,false);
 });
+
+test('não permite completar missões antes da cutscene',()=>{const r=completeCampaignMission(createCampaign(),'restore-power');assert.equal(r.accepted,false);assert.equal(r.campaign.phase,'cutscene');});
+test('não permite completar a mesma missão duas vezes',()=>{let s=beginCampaignMissions(createCampaign());s=completeCampaignMission(s,'restore-power').campaign;const d=completeCampaignMission(s,'restore-power');assert.equal(d.accepted,false);assert.equal(d.campaign.completed.length,1);});
+test('não permite armar a prensa antes da libertação do monstro',()=>{assert.equal(containCampaignMonster(beginCampaignMissions(createCampaign())).accepted,false);});
+test('não permite duas contenções nem extração prematura',()=>{let s=beginCampaignMissions(createCampaign());s=completeCampaignMission(s,'restore-power').campaign;s=completeCampaignMission(s,'stabilize-pressure').campaign;const a=containCampaignMonster(s),b=containCampaignMonster(a.campaign);assert.equal(a.accepted,true);assert.equal(b.accepted,false);assert.equal(finishCampaignExtraction(s).extracted,false);});

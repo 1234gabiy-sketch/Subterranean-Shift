@@ -1,0 +1,16 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {getMovementIntent,getMovementSpeed,approachVelocity,updateStamina,MOVEMENT_TUNING} from './player-controller.js';
+const close=(a,b,e=0.0001)=>assert.ok(Math.abs(a-b)<=e,`esperado ${b}, recebido ${a}`);
+test('W avança e S recua no eixo do corredor',()=>{close(getMovementIntent(new Set(['KeyW']),{},0).z,-1);close(getMovementIntent(new Set(['KeyS']),{},0).z,1);});
+test('A e D deslocam lateralmente',()=>{close(getMovementIntent(new Set(['KeyA']),{},0).x,-1);close(getMovementIntent(new Set(['KeyD']),{},0).x,1);});
+test('a direção W roda corretamente com a câmara',()=>{const v=getMovementIntent(new Set(['KeyW']),{},Math.PI/2);close(v.x,1);close(v.z,0);});
+test('movimento diagonal é normalizado',()=>{const v=getMovementIntent(new Set(['KeyW','KeyD']),{},0);close(Math.hypot(v.x,v.z),1);});
+test('joystick táctil tem direção e zona morta',()=>{close(getMovementIntent(new Set(),{x:0,y:-1},0).z,-1);assert.equal(getMovementIntent(new Set(),{x:.1,y:-.1},0).magnitude,0);});
+test('correr é claramente mais rápido do que andar',()=>assert.ok(getMovementSpeed({sprintRequested:true,stamina:100})>getMovementSpeed()*1.45));
+test('sem estamina não permite velocidade de corrida',()=>assert.equal(getMovementSpeed({sprintRequested:true,stamina:0}),MOVEMENT_TUNING.walk));
+test('agachar reduz velocidade e impede bónus de corrida',()=>assert.equal(getMovementSpeed({sprintRequested:true,stamina:100,crouched:true}),MOVEMENT_TUNING.crouch));
+test('água abranda sem tornar o movimento impraticável',()=>{const v=getMovementSpeed({inWater:true});assert.ok(v>7.5&&v<8.8);});
+test('velocidade aproxima-se do alvo suavemente sem ultrapassar',()=>{const v=approachVelocity(0,10,1/60);assert.ok(v>0&&v<10);close(approachVelocity(10,0,0),10);});
+test('estamina gasta ao correr e recupera parada',()=>{assert.ok(updateStamina(100,.5,true)<100);assert.ok(updateStamina(40,.5,false)>40);assert.equal(updateStamina(99,1,false),100);assert.equal(updateStamina(1,1,true),0);});
+test('delta temporal anormal é limitado',()=>close(approachVelocity(0,10,10),10*(1-Math.exp(-2.4))));
