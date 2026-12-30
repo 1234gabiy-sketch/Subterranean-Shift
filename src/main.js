@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { setupMultiplayerUI } from './multiplayer.js';
+import { createCampaign, beginCampaignMissions, completeCampaignMission, containCampaignMonster, finishCampaignExtraction } from './campaign.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
@@ -14,10 +15,11 @@ const ui = {
 };
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x050809);
-scene.fog = new THREE.FogExp2(0x080e11, 0.037);
-const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.08, 100);
+scene.background = new THREE.Color(0x11191a);
+scene.fog = new THREE.FogExp2(0x172221, 0.014);
+const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.08, 120);
 camera.rotation.order = 'YXZ';
+scene.add(camera); // Necessário para renderizar lanterna e equipamento presos à câmara.
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 1.65));
 renderer.setSize(innerWidth, innerHeight);
@@ -25,7 +27,7 @@ renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.82;
+renderer.toneMappingExposure = 1.22;
 ui.root.prepend(renderer.domElement);
 
 const physics = new CANNON.World({ gravity: new CANNON.Vec3(0, -9.82, 0) });
@@ -36,9 +38,9 @@ const clock = new THREE.Clock();
 const keys = new Set();
 const worldMeshes = [];
 const staticBodies = [];
-const rockMat = new THREE.MeshStandardMaterial({ color: 0x626b69, roughness: 0.96 });
-const concreteMat = new THREE.MeshStandardMaterial({ color: 0x454d4e, roughness: 0.94 });
-const darkMat = new THREE.MeshStandardMaterial({ color: 0x101719, roughness: 0.98 });
+const rockMat = new THREE.MeshStandardMaterial({ color: 0x7d8983, roughness: 0.96 });
+const concreteMat = new THREE.MeshStandardMaterial({ color: 0x626f70, roughness: 0.94 });
+const darkMat = new THREE.MeshStandardMaterial({ color: 0x263031, roughness: 0.98 });
 const rustMat = new THREE.MeshStandardMaterial({ color: 0x64402e, metalness: 0.6, roughness: 0.86 });
 const metalMat = new THREE.MeshStandardMaterial({ color: 0x394244, metalness: 0.86, roughness: 0.55 });
 const wetMat = new THREE.MeshStandardMaterial({ color: 0x17343a, metalness: 0.55, roughness: 0.25 });
@@ -48,10 +50,11 @@ const wireMat = new THREE.MeshBasicMaterial({ color: 0x8be7e5, wireframe: true, 
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
 
 let started = false, paused = false, gameOver = false, ending = false, hidden = false, crouched = false;
-let yaw = 0, pitch = 0, elapsed = 0, introDone = false, stamina = 100, heat = 0, lockout = 0;
+let yaw = 0, pitch = 0, elapsed = 0, introCinematic = false, cinematicClock = 0, cinematicStartX = 0, cinematicStartZ = 11.8, stamina = 100, heat = 0, lockout = 0;
+let campaign = createCampaign();
 let sonarUntil = 0, revealUntil = 0, stunUntil = 0, heldAt = 0, emitterHeld = false, messageUntil = 0, subtitleUntil = 0;
 const revealObjects = [];
-let flashlightOn = false, crusherUsed = false, crusherAnim = 0, liftAnim = 0, endingClock = 0;
+let flashlightOn = true, crusherUsed = false, crusherAnim = 0, liftAnim = 0, endingClock = 0;
 let audioVolume = 0.7, lookSensitivity = 1, reduceCameraMotion = true;
 let avatarConfig = (()=>{try{return JSON.parse(localStorage.getItem('ss-avatar'))||{color:'#69776b',suit:'utility'};}catch{return {color:'#69776b',suit:'utility'};}})();
 let multiplayer = null, remoteMonsterSnapshot = null, playerNetClock = 0, monsterNetClock = 0;
@@ -106,10 +109,10 @@ function makeSign(text, x, y, z, color = '#b7c8c0') {
 function buildEnvironment() {
   const floor = new THREE.MeshStandardMaterial({ map: (() => {
     const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-    g.fillStyle = '#343b3c'; g.fillRect(0,0,128,128);
+    g.fillStyle = '#66716f'; g.fillRect(0,0,128,128);
     for (let i=0;i<1000;i++) { const a=20+Math.random()*65; g.fillStyle='rgba('+a+','+(a+5)+','+(a+3)+','+(Math.random()*0.16)+')'; g.fillRect(Math.random()*128,Math.random()*128,2+Math.random()*4,2+Math.random()*4); }
     const t = new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(2,5); return t;
-  })(), color: 0x89918d, roughness: 0.99 });
+  })(), color: 0xe0e5df, roughness: 0.99 });
   addBox(0, -0.25, -10, 10, 0.5, 48, floor);
   // Terminate corridor walls before the control room to leave a wide playable connection.
   addBox(-5.1, 2.8, -5.25, 0.5, 5.6, 38.5, rockMat);
@@ -201,7 +204,7 @@ function createDevice() {
   return { device, emitterLight };
 }
 function createFlashlight() {
-  const spot = new THREE.SpotLight(0xe4f0e9, 0, 13, Math.PI/7, 0.54, 1.5);
+  const spot = new THREE.SpotLight(0xe4f0e9, 8.5, 22, Math.PI/5.5, 0.48, 1.2);
   camera.add(spot); spot.position.set(0.1, -0.05, 0.05); spot.target.position.set(0,0,-1); camera.add(spot.target);
   return spot;
 }
@@ -242,14 +245,16 @@ const device = createDevice();
 const flashlight = createFlashlight();
 const monster = createMonster();
 const monsterPos = monster.group.position;
-const player = new CANNON.Body({ mass: 72, position: new CANNON.Vec3(0,0.62,11.8), fixedRotation: true, linearDamping: 0.88, angularDamping: 1 });
+monster.group.visible = false;
+const player = new CANNON.Body({ mass: 72, position: new CANNON.Vec3(0,0.62,11.8), fixedRotation: true, linearDamping: 0.06, angularDamping: 1 });
 player.addShape(new CANNON.Sphere(0.36));
 physics.addBody(player);
-const ambient = new THREE.HemisphereLight(0x536a6c, 0x171918, 0.55); scene.add(ambient);
-const entranceLight = addLight(0x7f9b9d, 1.25, 16, 0, 4.6, 8);
-addLight(0xffb46a, 0.85, 8, -4.3, 4.7, -3);
-addLight(0x40848b, 1.0, 10, 4.3, 4.7, -17);
-addLight(0xff422b, 1.4, 10, 0, 4.7, -30);
+const ambient = new THREE.HemisphereLight(0x9bb7b5, 0x343b34, 1.35); scene.add(ambient);
+const fillLight = new THREE.DirectionalLight(0xc3d4c8, 1.15); fillLight.position.set(-4, 9, 8); scene.add(fillLight);
+const entranceLight = addLight(0x9ec5c8, 2.7, 23, 0, 4.6, 8);
+addLight(0xffc58a, 1.8, 12, -4.3, 4.7, -3);
+addLight(0x61b8c0, 2.0, 16, 4.3, 4.7, -17);
+addLight(0xff765e, 2.2, 14, 0, 4.7, -30);
 
 
 // Optional generated Tripo GLBs. Procedural geometry remains active when files are absent.
@@ -291,6 +296,45 @@ function loadGeneratedAssets() {
   }, undefined, () => console.info('[Subterranean Shift] props_prisao.glb ausente; cenário procedural ativo.'));
 }
 loadGeneratedAssets();
+
+const MISSION_LOCATIONS = [
+  { id: 'restore-power', x: -3.35, z: -12.6, label: 'RESTABELECE A ENERGIA' },
+  { id: 'stabilize-pressure', x: 3.35, z: -22.6, label: 'ESTABILIZA A PRESSÃO' }
+];
+function createMissionConsole(mission, accent) {
+  addBox(mission.x, 0.62, mission.z, 0.82, 1.22, 0.62, metalMat, true);
+  addBox(mission.x, 1.1, mission.z + 0.34, 0.56, 0.48, 0.12, cyanMat, false);
+  const indicator = addLight(accent, 2.4, 7, mission.x, 1.9, mission.z + 0.24);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.86, 0.045, 7, 36),
+    new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.82 }));
+  ring.rotation.x = -Math.PI / 2; ring.position.set(mission.x, 0.035, mission.z); scene.add(ring);
+  makeSign(mission.label, mission.x, 2.25, mission.z + 0.43, '#d6e8df');
+  return { ...mission, indicator, ring, completed: false };
+}
+function createLocalOperator() {
+  const group = new THREE.Group();
+  const suit = new THREE.MeshStandardMaterial({ color: avatarConfig.color || '#69776b', roughness: 0.86 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b2524, metalness: 0.3, roughness: 0.72 });
+  const helmet = new THREE.MeshStandardMaterial({ color: 0x303a38, metalness: 0.42, roughness: 0.38 });
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.72, 4, 8), suit);
+  torso.name = 'operator-suit'; torso.position.y = 1.02; group.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.31, 14, 12), helmet);
+  head.scale.set(1, 1.12, 0.98); head.position.y = 1.82; group.add(head);
+  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.55, 0.22), dark);
+  pack.position.set(0, 1.05, 0.34); group.add(pack);
+  const legs = [];
+  for (const side of [-1, 1]) {
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.48, 3, 7), dark);
+    leg.position.set(side * 0.16, 0.38, 0); group.add(leg); legs.push(leg);
+  }
+  group.traverse(object => { if (object.isMesh) object.castShadow = true; });
+  group.visible = false; scene.add(group);
+  return { group, legs, suit };
+}
+const missionConsoles = MISSION_LOCATIONS.map((mission, index) =>
+  createMissionConsole(mission, index === 0 ? 0x76d9cb : 0xe9b16c)
+);
+const localOperator = createLocalOperator();
 
 function initializeAudio() {
   if (audio) return;
@@ -414,24 +458,76 @@ function overheat() {
   if(multiplayer?.inRoom && !multiplayer.isHost) multiplayer.sendGameEvent('overheat-whistle');
   monsterState='chase'; monsterAlert=12;
 }
+function updateMissionVisuals() {
+  missionConsoles.forEach((consoleItem, index) => {
+    consoleItem.completed = campaign.completed.includes(consoleItem.id);
+    const active = campaign.phase === 'missions' && campaign.missionIndex === index && !consoleItem.completed;
+    consoleItem.indicator.intensity = consoleItem.completed ? 0.45 : active ? 3.2 : 1.05;
+    consoleItem.ring.material.color.set(consoleItem.completed ? 0x78b987 : active ? 0xa2e7db : 0x748783);
+    consoleItem.ring.material.opacity = consoleItem.completed ? 0.3 : active ? 0.95 : 0.38;
+  });
+}
+function applyMissionCompletion(missionId) {
+  const result = completeCampaignMission(campaign, missionId);
+  if (!result.accepted) return false;
+  campaign = result.campaign;
+  updateMissionVisuals();
+  if (result.releasedMonster) {
+    monsterPos.set(0, 0, -28);
+    monster.group.position.set(0, 0, -28);
+    monster.group.visible = true;
+    monsterState = 'investigate'; monsterAlert = 10; growlClock = 0.7;
+    lastSound.set(0, 0, -28);
+    rumble(2.7, 0.25, monsterPos);
+    subtitle('Central... há qualquer coisa a sair da sala de controlo.', 5);
+    showMessage('CONFINAMENTO FALHOU // SINAL BIOLÓGICO CONFIRMADO', 4);
+    objective('MISSÃO DE CONTENÇÃO: atrai a criatura para debaixo da prensa H-09.');
+  } else {
+    objective('MISSÃO 2/2: estabiliza a pressão no túnel alagado.');
+    showMessage('RELÉ ATIVO // AVANÇA PARA A VÁLVULA DE PRESSÃO', 3);
+    tone(620, 0.32, 'sine', 0.1);
+  }
+  if (multiplayer?.inRoom && multiplayer.isHost) multiplayer.sendGameEvent('mission-progress', { missionId });
+  return true;
+}
+function requestMissionCompletion(missionId) {
+  if (multiplayer?.inRoom) multiplayer.sendGameEvent('mission-complete', { missionId });
+  else applyMissionCompletion(missionId);
+}
+function triggerCrusher() {
+  if (crusherUsed || campaign.phase !== 'monster') return false;
+  const result = containCampaignMonster(campaign);
+  if (!result.accepted) return false;
+  campaign = result.campaign;
+  crusherUsed = true; crusherAnim = 0; monsterStun = 99; monsterState = 'stunned';
+  multiplayer?.sendGameEvent('crusher-trigger');
+  rumble(2.5, 0.22); showMessage('PRENSA H-09 // DESCIDA AUTORIZADA', 3);
+  objective('Entra no elevador de carga e aciona a subida.');
+  return true;
+}
 function interact() {
-  if(!started || gameOver || ending) return;
+  if(!started || introCinematic || gameOver || ending) return;
   const p=new THREE.Vector3(player.position.x,0,player.position.z);
+  if (campaign.phase === 'missions') {
+    const active = MISSION_LOCATIONS[campaign.missionIndex];
+    const distance = active ? p.distanceTo(new THREE.Vector3(active.x,0,active.z)) : Infinity;
+    if (active && distance < 3.0) { requestMissionCompletion(active.id); return; }
+    const other = MISSION_LOCATIONS.find(mission => mission.id !== active?.id && p.distanceTo(new THREE.Vector3(mission.x,0,mission.z)) < 3.0);
+    if (other) { showMessage('SEGUE A ORDEM DOS OBJETIVOS NO HUD.', 2.2); return; }
+  }
   if(p.distanceTo(new THREE.Vector3(-3.4,0,-4.8))<2.1) {
     hidden=!hidden; crouched=hidden; showMessage(hidden?'ESCONDIDO NO DUTO':'SAÍSTE DO DUTO',2); tone(hidden?180:260,0.2,'triangle',0.08); return;
   }
   if(p.distanceTo(new THREE.Vector3(-6,0,-30.4))<2.6) {
+    if (campaign.phase !== 'monster') { showMessage('A PRENSA SÓ PODE SER ARMADA DEPOIS DA FALHA DE CONFINAMENTO.', 2.7); return; }
     if(crusherUsed) {showMessage('PRENSA BLOQUEADA // CONTENÇÃO CONCLUÍDA',2);return;}
     const d=p.distanceTo(new THREE.Vector3(monsterPos.x,0,monsterPos.z));
     if(d>5.0 || monsterPos.z>-25) { showMessage('ATRai A CRIATURA PARA DEBAIXO DA PRENSA',2.6); return; }
-    crusherUsed=true; crusherAnim=0; monsterStun=99; monsterState='stunned';
-    multiplayer?.sendGameEvent('crusher-trigger');
-    rumble(2.5,0.22); showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',3);
-    objective('Entra no elevador de carga e aciona a subida.');
-    return;
+    triggerCrusher(); return;
   }
   if(p.distanceTo(new THREE.Vector3(5.3,0,-35.6))<3.2) {
-    if(!crusherUsed) {showMessage('ELEVADOR BLOQUEADO // CONTENÇÃO INCOMPLETA',2.6);return;}
+    if(!crusherUsed || campaign.phase !== 'escape') {showMessage('ELEVADOR BLOQUEADO // CONTENÇÃO INCOMPLETA',2.6);return;}
+    campaign = finishCampaignExtraction(campaign);
     beginEnding(); return;
   }
   showMessage('NÃO HÁ NADA PARA INTERAGIR AQUI',1.5);
@@ -444,12 +540,32 @@ function beginEnding() {
   setTimeout(()=>{ui.fade.classList.remove('on');showMessage('ELEVADOR EM MOVIMENTO',2);},850);
 }
 
-function updateIntro() {
-  if(introDone || elapsed<7.5) return;
-  introDone=true; rumble(2.4,0.24); tone(75,1.3,'sawtooth',0.08);
-  subtitle('COLAPSO SÍSMICO DETETADO. ACESSO À SUPERFÍCIE SELADO.',5);
-  showMessage('A SAÍDA FOI BLOQUEADA. NÃO HÁ REGRESSO.',4);
-  objective('Encontra uma saída através do bloco de celas.');
+function updateCinematic(dt) {
+  cinematicClock = Math.min(6.2, cinematicClock + dt);
+  const t = THREE.MathUtils.clamp(cinematicClock / 6.2, 0, 1);
+  const eased = t * t * (3 - 2 * t);
+  const x = cinematicStartX + Math.sin(t * Math.PI) * 0.38;
+  const z = cinematicStartZ - eased * 7.1;
+  player.position.set(x, 0.62, z);
+  player.velocity.set(0, 0, 0);
+  localOperator.group.position.set(x, 0, z);
+  localOperator.group.rotation.y = Math.sin(t * Math.PI * 1.4) * 0.08;
+  const stride = Math.sin(cinematicClock * 8.5) * (1 - t * 0.35);
+  localOperator.legs[0].rotation.x = stride;
+  localOperator.legs[1].rotation.x = -stride;
+  camera.position.set(x, 2.36, z + 4.15);
+  camera.lookAt(x, 1.35, z - 1.3);
+  if (cinematicClock >= 6.2) {
+    introCinematic = false;
+    localOperator.group.visible = false;
+    player.position.set(x, 0.62, z);
+    camera.rotation.set(0, 0, 0, 'YXZ');
+    campaign = beginCampaignMissions(campaign);
+    updateMissionVisuals();
+    objective('MISSÃO 1/2: restabelece a energia no relé do bloco de celas.');
+    showMessage('EQUIPA NO LOCAL // COMEÇAM OS OBJETIVOS', 3.5);
+    subtitle('Central, chegámos. Primeiro reativamos o relé, depois abrimos a purga.', 4.5);
+  }
 }
 function updatePlayer(dt) {
   const water=player.position.z<-13 && player.position.z>-23.5;
@@ -462,9 +578,9 @@ function updatePlayer(dt) {
   if(keys.has('KeyA') || touchInput.x < -0.18) move.sub(right);
   if(move.lengthSq()>0) move.normalize();
   const sprint=(keys.has('ShiftLeft') || touchInput.sprint) && stamina>1 && !crouched && move.lengthSq()>0;
-  let speed=sprint?6.6:4.15;
-  if(crouched) speed=2.0;
-  if(water) speed*=0.57;
+  let speed=sprint?7.2:5.25;
+  if(crouched) speed=2.5;
+  if(water) speed*=0.78;
   if(sprint) stamina=Math.max(0,stamina-dt*23); else stamina=Math.min(100,stamina+dt*(crouched?17:11));
   player.velocity.x=move.x*speed;
   player.velocity.z=move.z*speed;
@@ -480,6 +596,11 @@ function updatePlayer(dt) {
   ui.stamina.style.width=stamina+'%';
 }
 function updateMonster(dt) {
+  if (!campaign.monsterReleased) {
+    monster.group.visible = false;
+    ui.threat.textContent = 'SINAL BIOLÓGICO: NÃO CONFIRMADO';
+    return;
+  }
   if(multiplayer?.inRoom && !multiplayer.isHost && remoteMonsterSnapshot) {
     const target=remoteMonsterSnapshot;
     monster.group.position.lerp(new THREE.Vector3(target.x,target.y,target.z),Math.min(1,dt*9));
@@ -577,10 +698,14 @@ function updateHUD(dt) {
   if(elapsed>revealUntil && revealObjects.length) clearRevealGeometry();
   const p=new THREE.Vector3(player.position.x,0,player.position.z);
   let prompt='';
-  if(p.distanceTo(new THREE.Vector3(-3.4,0,-4.8))<2.1) prompt='E — ENTRAR / SAIR DO DUTO';
-  else if(p.distanceTo(new THREE.Vector3(-6,0,-30.4))<2.6) prompt='E — ATIVAR PRENSA H-09';
-  else if(p.distanceTo(new THREE.Vector3(5.3,0,-35.6))<3.2) prompt='E — CHAMAR ELEVADOR';
+  const activeMission = campaign.phase === 'missions' ? MISSION_LOCATIONS[campaign.missionIndex] : null;
+  if(activeMission && p.distanceTo(new THREE.Vector3(activeMission.x,0,activeMission.z))<3.0) prompt='E — '+activeMission.label;
+  else if(p.distanceTo(new THREE.Vector3(-3.4,0,-4.8))<2.1) prompt='E — ENTRAR / SAIR DO DUTO';
+  else if(p.distanceTo(new THREE.Vector3(-6,0,-30.4))<2.6 && campaign.phase === 'monster') prompt='E — ATIVAR PRENSA H-09';
+  else if(p.distanceTo(new THREE.Vector3(5.3,0,-35.6))<3.2 && campaign.phase === 'escape') prompt='E — CHAMAR ELEVADOR';
   ui.prompt.textContent=prompt;
+  const tip=$('controls-tip');
+  if(tip) tip.textContent=isTouchDevice?'JOYSTICK: MOVER  ·  ARRASTAR: OLHAR  ·  USAR: INTERAGIR  ·  ECO: EMISSOR':'WASD: MOVER  ·  RATO: OLHAR  ·  E: INTERAGIR  ·  F: LANTERNA  ·  Q: EMISSOR';
   ui.sector.textContent=p.z>-1?'TÚNEL DE ACESSO // -04':p.z>-12?'BLOCO DE CELAS // -04':p.z>-24?'TÚNEIS ALAGADOS // -06':'SALA DE CONTROLO // -08';
 }
 function killPlayer() {
@@ -593,7 +718,12 @@ function resetGame() {
 function update(dt) {
   if(!started || paused || gameOver) { multiplayer?.update(dt); return; }
   elapsed+=dt;
-  updateIntro();
+  if(introCinematic) {
+    updateCinematic(dt);
+    updateHUD(dt);
+    multiplayer?.update(dt);
+    return;
+  }
   if(!ending) {
     updatePlayer(dt);
     physics.step(1/60,Math.min(dt,0.05),4);
@@ -639,20 +769,28 @@ function animate() {
   renderer.render(scene,camera);
 }
 function startGame() {
-  if(started && !paused) return;
+  if(started) return;
   initializeAudio(); audio?.resume?.();
+  let spawnX=0;
   if(multiplayer?.playerId) {
     let seed=0; for(const character of multiplayer.playerId) seed=(seed*31+character.charCodeAt(0))>>>0;
-    player.position.x=((seed%5)-2)*0.58;
-    player.position.z=11.5+((Math.floor(seed/5)%3)*0.42);
+    spawnX=((seed%5)-2)*0.58;
   }
+  player.position.set(spawnX,0.62,11.8);
+  player.velocity.set(0,0,0);
+  yaw=0; pitch=0; elapsed=0;
+  campaign=createCampaign();
+  crusherUsed=false; crusherAnim=0; monsterStun=0; monsterAlert=0;
+  monsterPos.set(0,0,-28); monster.group.position.set(0,0,-28); monster.group.visible=false;
+  introCinematic=true; cinematicClock=0; cinematicStartX=spawnX; cinematicStartZ=11.8;
+  localOperator.suit.color.set(avatarConfig.color || '#69776b');
+  localOperator.group.visible=true;
   started=true; paused=false;
   for(const id of ['menu-screen','lobby-screen','waiting-screen','avatar-screen','settings-screen']) $(id)?.classList.remove('visible');
   ui.pause.classList.remove('visible');
-  if(!isTouchDevice) renderer.domElement.requestPointerLock?.();
-  objective('Investiga o túnel de acesso.');
-  showMessage('TURNO 04 INICIADO // MANTÉM O EMISSOR CARREGADO',3);
-  subtitle('Central, estou no túnel de acesso. Há água por todo o lado.',4);
+  objective('INTRODUÇÃO: a equipa entra no complexo.');
+  showMessage('TURNO 04 // REGISTO VISUAL DA EQUIPA',3);
+  subtitle('A equipa avança pelo túnel. A missão começa quando chegarmos ao setor.',5);
 }
 function setupInput() {
   $('resume-button').addEventListener('click',()=>{paused=false;ui.pause.classList.remove('visible');if(!isTouchDevice)renderer.domElement.requestPointerLock?.();});
@@ -685,7 +823,12 @@ multiplayer = setupMultiplayerUI({
   setAvatar:value=>{avatarConfig=value;try{localStorage.setItem('ss-avatar',JSON.stringify(value));}catch{}},
   onStart:startGame,
   onGameEvent:(event,data)=>{
-    if(event==='crusher-trigger'&&!crusherUsed){crusherUsed=true;crusherAnim=0;monsterStun=99;monsterState='stunned';showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',2.5);}
+    if(event==='mission-complete' && multiplayer?.isHost) {
+      const target=MISSION_LOCATIONS.find(mission=>mission.id===data.missionId);
+      if(target && Math.hypot((Number(data.x)||0)-target.x,(Number(data.z)||0)-target.z)<3.2) applyMissionCompletion(target.id);
+    }
+    if(event==='mission-progress') applyMissionCompletion(data.missionId);
+    if(event==='crusher-trigger'&&!crusherUsed){const result=containCampaignMonster(campaign);if(result.accepted){campaign=result.campaign;crusherUsed=true;crusherAnim=0;monsterStun=99;monsterState='stunned';showMessage('PRENSA H-09 // DESCIDA AUTORIZADA',2.5);objective('Entra no elevador de carga e aciona a subida.');}}
     if(event==='player-killed' && data.targetId===multiplayer?.playerId) killPlayer();
     if(multiplayer?.isHost && event==='sound-pulse') soundAt(new THREE.Vector3(data.x||0,0,data.z||0));
     if(multiplayer?.isHost && event==='overheat-whistle') {soundAt(new THREE.Vector3(data.x||0,0,data.z||0));monsterState='chase';monsterAlert=12;}
